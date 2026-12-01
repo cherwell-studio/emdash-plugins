@@ -24,7 +24,7 @@
 		"coverage": "pnpm -r --filter './plugins/*' --filter './packages/*' coverage"
 	},
 	"devDependencies": {
-		"@changesets/cli": "^2.29.0",
+		"@changesets/cli": "^3.1.0",
 		"sharp": "^0.34.0"
 	}
 }
