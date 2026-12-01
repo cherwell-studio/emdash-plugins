@@ -1,0 +1,20 @@
+# Multisite (EmDash plugin)
+
+> Serve several sites on their own domains from one EmDash content pool, with per-site wording, sitemaps and settings.
+
+`@cherwell/emdash-multisite` is a sandboxed plugin for EmDash CMS (Astro, Cloudflare Workers). Registry slug: `multisite`. MIT licence. Requires EmDash >=1.0.0.
+
+Install: Admin ▸ Plugins ▸ Browse in EmDash, or `npm install @cherwell/emdash-multisite` and add it to `emdash()` in astro.config. The site helpers are imported from `@cherwell/emdash-multisite/astro`.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/multisite/README.md): what it does, setup, site wiring, limits
+- [Reference](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/multisite/docs/reference.md): every setting, capability, storage collection, route, MCP tool and site helper signature, generated from the code
+- [Installation](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/multisite/docs/install.md): the shortest path to a working install
+- [FAQ](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/multisite/docs/faq.md): common questions and troubleshooting
+
+## Optional
+
+- [Changelog](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/multisite/CHANGELOG.md)
+- [Manifest](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/multisite/emdash-plugin.jsonc): the plugin's declared capabilities, storage and settings
+- [Source](https://github.com/cherwell-studio/emdash-plugins/blob/main/plugins/multisite/src)

@@ -1,0 +1,22 @@
+{
+	"name": "@cherwell/emdash-kit",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"description": "Shared, sandbox-safe building blocks for Cherwell Studio's EmDash plugins. Bundled into each plugin; not published.",
+	"license": "MIT",
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"devDependencies": {
+		"@emdash-cms/blocks": "catalog:",
+		"emdash": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:",
+		"zod": "catalog:"
+	},
+	"exports": {
+		".": "./src/index.ts"
+	}
+}

@@ -1,0 +1,20 @@
+# CRM and Memberships (EmDash plugin)
+
+> Organisations, people, memberships and renewals, with listing claims and a members area your partners can sign in to.
+
+`@cherwell/emdash-crm` is a sandboxed plugin for EmDash CMS (Astro, Cloudflare Workers). Registry slug: `crm`. MIT licence. Requires EmDash >=1.0.0.
+
+Install: Admin ▸ Plugins ▸ Browse in EmDash, or `npm install @cherwell/emdash-crm` and add it to `emdash()` in astro.config. The site helpers are imported from `@cherwell/emdash-crm/assertion` and `@cherwell/emdash-crm/astro`.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/README.md): what it does, setup, site wiring, limits
+- [Reference](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/docs/reference.md): every setting, capability, storage collection, route, MCP tool and site helper signature, generated from the code
+- [Installation](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/docs/install.md): the shortest path to a working install
+- [FAQ](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/docs/faq.md): common questions and troubleshooting
+
+## Optional
+
+- [Changelog](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/CHANGELOG.md)
+- [Manifest](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/emdash-plugin.jsonc): the plugin's declared capabilities, storage and settings
+- [Source](https://github.com/cherwell-studio/emdash-plugins/blob/main/plugins/crm/src)

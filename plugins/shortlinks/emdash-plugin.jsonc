@@ -1,0 +1,66 @@
+{
+	"$schema": "./node_modules/@emdash-cms/plugin-cli/schemas/emdash-plugin.schema.json",
+
+	"slug": "shortlinks",
+	"publisher": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+	"name": "Short Links",
+	"license": "MIT",
+	"author": { "name": "Cherwell Studio", "url": "https://cherwell.studio" },
+	"security": { "url": "https://github.com/cherwell-studio/emdash-plugins/security/advisories/new" },
+	"description": "Short, trackable links and QR codes for print, social and email, with campaign reports and no tracking cookies.",
+	"keywords": ["short links", "qr codes", "utm", "campaigns", "redirects"],
+	"repo": "https://github.com/cherwell-studio/emdash-plugins",
+
+	// The registry listing: long-form pages (each at most 2,000 characters) and images.
+	"sections": {
+		"description": { "file": "docs/overview.md" },
+		"installation": { "file": "docs/install.md" },
+		"faq": { "file": "docs/faq.md" },
+		"changelog": { "file": "CHANGELOG.md" },
+		"security": { "file": "docs/security.md" }
+	},
+	"release": {
+		"requires": { "env:emdash": ">=1.0.0" },
+		"artifacts": {
+			"icon": { "file": "assets/icon.png" },
+			"banner": { "file": "assets/banner.png" }
+		}
+	},
+
+	// Why each capability:
+	// - content:read resolves links that point at an entry, so they follow it when its address changes.
+	// - network:request:unrestricted delivers webhooks to addresses the site owner enters.
+	"capabilities": ["content:read", "network:request:unrestricted"],
+	"allowedHosts": [],
+
+	"storage": {
+		"links": { "indexes": ["status", "createdAt", "campaign", "scope", ["scope", "createdAt"], ["campaign", "createdAt"], ["status", "createdAt"]], "uniqueIndexes": ["key"] },
+		"stats": { "indexes": ["linkId", "month", ["linkId", "month"]] },
+		"audit": { "indexes": ["at", "target", "actor", ["target", "at"]] },
+		"webhooks": { "indexes": ["createdAt"] },
+		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] }
+	},
+
+	"admin": {
+		"pages": [
+			{ "path": "/links", "label": "Short links", "icon": "link", "group": "Short links" },
+			{ "path": "/import", "label": "Import and export", "icon": "upload", "group": "Short links" },
+			{ "path": "/webhooks", "label": "Webhooks", "icon": "plugs", "group": "Short links" },
+			{ "path": "/audit", "label": "Audit trail", "icon": "clock-counter-clockwise", "group": "Short links" }
+		],
+		"widgets": [{ "id": "clicks", "title": "Short links", "size": "third" }],
+		"settingsSchema": {
+			"prefix": { "type": "string", "label": "Path the site serves short links on", "default": "/s/" },
+			"fallback": { "type": "string", "label": "Where a missing, disabled or expired link goes", "default": "/" },
+			"passParams": { "type": "string", "label": "Visitor query parameters passed through (comma-separated)", "default": "ref,gclid,fbclid,msclkid,utm_content,utm_term" },
+			"publicOrigin": { "type": "url", "label": "Public address for short links, if not the site's (e.g. a short domain)" },
+			"scopeOrigins": { "type": "string", "label": "Per-site addresses as JSON, e.g. {\"south\": \"https://sth.example\"}", "multiline": true },
+			"serverKey": { "type": "secret", "label": "Server key (the same value as SHORTLINKS_KEY in the site)" },
+			"webhookSecret": { "type": "secret", "label": "Webhook signing secret" },
+			"statsMonths": { "type": "number", "label": "Keep click statistics for (months)", "default": 24, "min": 1, "max": 120 },
+			"callBudget": { "type": "number", "label": "Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process)", "default": 28, "min": 10, "max": 10000 },
+			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 365, "min": 30, "max": 3650 },
+			"linkFields": { "type": "string", "label": "Custom fields on links (JSON; see the README)", "multiline": true }
+		}
+	}
+}

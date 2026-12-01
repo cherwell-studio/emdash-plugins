@@ -1,0 +1,79 @@
+{
+	"name": "@cherwell/emdash-shortlinks",
+	"version": "1.0.0",
+	"description": "Short, trackable links and QR codes for EmDash, with campaign reports and no tracking cookies.",
+	"keywords": [
+		"emdash",
+		"emdash-plugin",
+		"short-links",
+		"qr-code",
+		"utm",
+		"redirects"
+	],
+	"homepage": "https://github.com/cherwell-studio/emdash-plugins/tree/main/plugins/shortlinks#readme",
+	"bugs": {
+		"url": "https://github.com/cherwell-studio/emdash-plugins/issues"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/cherwell-studio/emdash-plugins.git",
+		"directory": "plugins/shortlinks"
+	},
+	"license": "MIT",
+	"author": "Cherwell Studio (https://cherwell.studio)",
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.mjs",
+	"types": "./dist/index.d.mts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.mts",
+			"import": "./dist/index.mjs"
+		},
+		"./sandbox": "./dist/plugin.mjs",
+		"./astro": {
+			"types": "./dist/helpers/astro.d.ts",
+			"import": "./dist/helpers/astro.js"
+		}
+	},
+	"files": [
+		"dist",
+		"emdash-plugin.jsonc",
+		"assets",
+		"docs",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE",
+		"llms.txt"
+	],
+	"scripts": {
+		"build": "emdash-plugin build && tsdown",
+		"dev": "emdash-plugin dev",
+		"validate": "emdash-plugin validate",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run",
+		"bundle": "emdash-plugin bundle",
+		"publish": "emdash-plugin publish"
+	},
+	"peerDependencies": {
+		"emdash": ">=1.0.0"
+	},
+	"devDependencies": {
+		"@cherwell/emdash-kit": "workspace:*",
+		"@emdash-cms/blocks": "catalog:",
+		"@emdash-cms/plugin-cli": "catalog:",
+		"@emdash-cms/plugin-test": "catalog:",
+		"emdash": "catalog:",
+		"qrcode-generator": "^2.0.4",
+		"tsdown": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:",
+		"zod": "catalog:"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"engines": {
+		"node": ">=22"
+	}
+}

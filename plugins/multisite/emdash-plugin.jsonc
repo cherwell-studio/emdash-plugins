@@ -1,0 +1,66 @@
+{
+	"$schema": "./node_modules/@emdash-cms/plugin-cli/schemas/emdash-plugin.schema.json",
+
+	"slug": "multisite",
+	"publisher": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+	"name": "Multisite",
+	"license": "MIT",
+	"author": { "name": "Cherwell Studio", "url": "https://cherwell.studio" },
+	"security": { "url": "https://github.com/cherwell-studio/emdash-plugins/security/advisories/new" },
+	"description": "Serve several sites on their own domains from one EmDash content pool, with per-site wording, sitemaps and settings.",
+	"keywords": ["multisite", "domains", "network", "localisation", "sitemaps"],
+	"repo": "https://github.com/cherwell-studio/emdash-plugins",
+
+	// The registry listing: long-form pages (each at most 2,000 characters) and images.
+	"sections": {
+		"description": { "file": "docs/overview.md" },
+		"installation": { "file": "docs/install.md" },
+		"faq": { "file": "docs/faq.md" },
+		"changelog": { "file": "CHANGELOG.md" },
+		"security": { "file": "docs/security.md" }
+	},
+	"release": {
+		"requires": { "env:emdash": ">=1.0.0" },
+		"artifacts": {
+			"icon": { "file": "assets/icon.png" },
+			"banner": { "file": "assets/banner.png" }
+		}
+	},
+
+	// Why each capability:
+	// - schema:read / taxonomies:write: sites are terms of a taxonomy; the plugin creates them and assigns entries.
+	// - content:read / content:revisions:read / content:write: the per-site wording panel reads the entry
+	//   (its draft, when there is one) and saves overrides as a draft change for an editor to publish.
+	// - hooks.content-policy:register: refuse to publish or schedule a shared entry that names no site.
+	// - network:request:unrestricted: webhooks to addresses you enter.
+	"capabilities": ["schema:read", "content:read", "content:revisions:read", "content:write", "taxonomies:write", "hooks.content-policy:register", "network:request:unrestricted"],
+	"allowedHosts": [],
+
+	"storage": {
+		"sites": { "indexes": ["name", "createdAt"], "uniqueIndexes": ["key"] },
+		"audit": { "indexes": ["at", "target", "actor", ["target", "at"]] },
+		"webhooks": { "indexes": ["createdAt"] },
+		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] }
+	},
+
+	"admin": {
+		"pages": [
+			{ "path": "/sites", "label": "Sites", "icon": "globe", "group": "Multisite" },
+			{ "path": "/translations", "label": "Translations", "icon": "translate", "group": "Multisite" },
+			{ "path": "/webhooks", "label": "Webhooks", "icon": "plugs", "group": "Multisite" },
+			{ "path": "/audit", "label": "Audit trail", "icon": "clock-counter-clockwise", "group": "Multisite" }
+		],
+		"widgets": [{ "id": "sites", "title": "Sites", "size": "third" }],
+		"editorPanels": [{ "id": "sites", "title": "Sites", "route": "editor/sites" }],
+		"settingsSchema": {
+			"taxonomy": { "type": "string", "label": "Taxonomy that holds the sites", "default": "site" },
+			"collections": { "type": "string", "label": "Collections shared between sites (comma-separated)" },
+			"requireSite": { "type": "boolean", "label": "Refuse to publish a shared entry that names no site", "default": true },
+			"overrideFields": { "type": "string", "label": "Fields an entry may word differently per site, as JSON, e.g. {\"listing\": [\"summary\", \"tip\"]}", "multiline": true },
+			"siteFields": { "type": "string", "label": "Custom fields on each site (JSON; see the README)", "multiline": true },
+			"webhookSecret": { "type": "secret", "label": "Webhook signing secret" },
+			"callBudget": { "type": "number", "label": "Host calls per background run (28 suits a Cloudflare sandbox)", "default": 28, "min": 10, "max": 10000 },
+			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 365, "min": 30, "max": 3650 }
+		}
+	}
+}

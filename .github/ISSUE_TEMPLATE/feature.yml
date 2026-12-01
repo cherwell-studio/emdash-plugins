@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest an improvement or a new integration (an affiliate network, an email provider, a CRM import).
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Plugin
+      options: [Affiliate Links, CRM and Memberships, Newsletter, Short Links, Multisite, A new plugin]
+    validations:
+      required: true
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need to do?
+      description: Describe the job, not the solution. Who does it, how often, and what happens today.
+    validations:
+      required: true

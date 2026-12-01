@@ -1,0 +1,2581 @@
+# Cherwell Studio EmDash plugins: full documentation
+
+Every plugin's README and generated reference, for agents that read one file. Index: https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/llms.txt
+
+---
+
+<!-- plugins/affiliates/README.md -->
+
+# Affiliate Links for EmDash
+
+
+**Turn the merchant links your editors already write into tracked, `rel="sponsored"` affiliate links, and see what each page earns.**
+
+Earn commission from the links you already write. Editors paste the merchant's own page as an ordinary link, for example a hotel on Booking.com or a tour on Viator. While you have an active programme with that merchant, your site renders the link as a tracked `/go/` link marked `rel="sponsored"`. Pause or end the programme and the links are plain again. Nothing stored in your content changes.
+
+## Documentation
+
+- [Overview](docs/overview.md): what it does and who it is for
+- [Installation](docs/install.md): install and wire up the site
+- [FAQ](docs/faq.md)
+- [Reference](docs/reference.md): every setting, route, MCP tool and storage collection, generated from the manifest
+- [llms.txt](llms.txt): a summary for AI agents
+
+## Features
+
+- **Ten networks built in:** Awin, CJ, Impact, Partnerize, Booking.com, Viator, GetYourGuide, Tiqets, direct deals, and links built in a network's own dashboard (Expedia Group). The table under [Setting up a programme](#setting-up-a-programme) lists each one's account and programme settings. An active programme is checked by building a sample link when you save it, so a missing ID is caught at the form, not at the first click.
+- **A click ID on every click.** Each click carries a fresh 16-character ID in the network's sub-ID field. When the network reports a sale, it's matched back to the click, and so to the programme and the page the visitor came from.
+- **Earnings by page.** Clicks, conversions and commission by programme and by page, over 30, 90 or 365 days. Commission is totalled per currency, not converted.
+- **Conversions four ways:**
+  - a daily sync from Awin's, Impact's and Tiqets' reporting APIs (add the token in settings)
+  - paste the network's CSV export (imported in the background, the same file twice changes nothing)
+  - a postback URL the network calls (GET or POST, JSON or form)
+  - the JSON API
+- **Statuses only move forward.** Pending → approved → paid; a decline can follow anything but paid. Negative amounts are kept as reversals.
+- **Never an open redirect.** `/go/u?to=` only redirects to a host an active programme covers; anything else is a 404. A retired managed link, or a managed link whose programme is paused, still reaches the merchant, untracked, so a page never breaks.
+- **Privacy by default.** A click records the programme, the page, the device class and the country. No visitor identifier, IP address or cookie. Bots, link previews, prefetches and `HEAD` requests aren't counted.
+- **Disclosure.** `hasAffiliateLinks()` tells a page whether to show your disclosure line, so it appears only where it's needed.
+- **Pages linking.** See which entries link to a merchant before you switch a programme on. Entries are noted when they are saved, so content saved before you installed the plugin appears once it is saved again.
+- **Link health.** Managed links' destinations are checked weekly.
+- **For teams and tools:**
+  - a JSON API
+  - MCP tools
+  - signed webhooks for new and updated conversions
+  - an audit trail
+
+## Install
+
+From the EmDash registry: **Admin ▸ Plugins ▸ Browse**, search for *Affiliate Links*, and approve its capabilities. Then, for the site helpers:
+
+```sh
+npm install @cherwell/emdash-affiliates
+```
+
+### The /go/ route
+
+```ts
+// src/pages/go/[...path].ts
+import { goRoute } from "@cherwell/emdash-affiliates/astro";
+export const { GET, HEAD } = goRoute({ key: import.meta.env.AFFILIATES_KEY });
+```
+
+Set `AFFILIATES_KEY` to a long random value and enter the same value as the plugin's **Server key**. EmDash doesn't let a plugin redirect to another site, so your site does the redirect after asking the plugin where to go. Without the key, or if the plugin doesn't recognise the link, the route answers 404.
+
+### Marking links
+
+```astro
+---
+import { affiliates } from "@cherwell/emdash-affiliates/astro";
+const aff = await affiliates(Astro);
+const book = aff.decorate(entry.data.booking_url);
+---
+{aff.hasAffiliateLinks(entry.data) && <p class="disclosure">{aff.disclosure}</p>}
+<a href={book.href} rel={book.rel}>Book</a>
+<PortableText value={aff.decoratePortableText(entry.data.body)} />
+```
+
+`decorate(href, rel?)` returns `{ href, rel, isAffiliate, programme }`; an affiliate link's `rel` gains `sponsored noopener`. `affiliates(Astro, { hosts })` takes your own hosts, so `/go/` links written as absolute URLs are recognised (the request's host by default). The helper reads the active programmes once a minute per Worker, so marking links adds nothing to a page's render time.
+
+## Setting up a programme
+
+1. **Networks:** fill in your account on the network (your Awin publisher ID, your Booking.com `aid`…).
+2. **Programmes:** add the programme. Give its name, network and merchant hosts, plus its settings, one per line as `key=value` (for Awin, `advertiser_id=3317`). Booking.com, GetYourGuide, Viator and Tiqets know their own hosts, so you can leave hosts empty. Leave **Track every link to its hosts** on to earn from links already in your content.
+3. **Pages linking:** check which pages it will switch on.
+4. **Activate it.**
+
+| Network | Account | Programme | Click ID travels as |
+|---|---|---|---|
+| Awin | `publisher_id` | `advertiser_id` | `clickref` |
+| Impact | `media_partner_id`, `account_sid` (for the API) | `tracking_domain`, `ad_id`, `campaign_id` | `subId1` |
+| CJ | `website_id` | `ad_id`, `tracking_domain` (optional) | `sid` |
+| Partnerize | — | `camref` | `pubref` |
+| Booking.com | `aid` | — | `label` |
+| GetYourGuide | `partner_id` | — | `cmp` |
+| Viator | `pid`, `mcid` | — | `campaign` |
+| Tiqets | `partner` | — | `tq_click_id` |
+| Direct deal | — | `click_param` (default `ref`) or `template` (`{url}`, `{click}`) | your choice |
+| Tracked link | — | — | not carried (add managed links whose destination is the network's link) |
+
+## Postbacks
+
+Point the network at:
+
+```
+https://example.com/_emdash/api/plugins/affiliates/postback?network=awin&token=YOUR_POSTBACK_TOKEN
+```
+
+The token can also go in an `X-Postback-Token` header. Fields may use our names (`id`, `click`, `status`, `amount`, `commission`, `currency`, `occurred_at`) or the network's own export headings.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| Path | `/go/` | Where your site serves tracked links. |
+| Disclosure | "We earn a commission…" | Shown on pages with affiliate links. |
+| Default currency | `GBP` | For networks that send none. |
+| Server key, Postback token, Webhook secret | — | See above. |
+| Keep clicks for | 400 days | Long enough for a stay booked a year ahead. |
+| Link health checks | on | Weekly check of managed links' destinations. |
+| Sync days | 30 | Days of transactions each reporting-API sync reads. |
+| Awin, Impact and Tiqets API tokens | — | Turn on the daily sync for that network. |
+| Call budget | 28 | Host calls per background run. Raise it when running in-process. |
+| Keep the audit trail for | 365 days | How long audit entries are kept. |
+
+## API and MCP
+
+Routes live under `/_emdash/api/plugins/affiliates/`. Editors: `programmes/list`, `links/list`, `links/create`, `links/retire`, `links/decorate`, `report`, `pages`, `conversions/list`. Administrators: `programmes/save`.
+
+MCP tools: `affiliate_programmes_list`, `affiliate_link_create`, `affiliate_link_retire` (destructive), `affiliate_links_decorate`, `affiliate_report`, `affiliate_pages`, `affiliate_conversions_list`.
+
+Webhook events: `affiliates.programme.saved`, `affiliates.link.created`, `affiliates.link.retired`, `affiliates.conversion.created`, `affiliates.conversion.updated`, `affiliates.import.finished`. Each request carries `X-Webhook-Event`, `X-Webhook-Id` and `X-Webhook-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<body>">`.
+
+## Limits
+
+- Reporting-API sync covers Awin, Impact (reads by last change, so reversals arrive) and Tiqets (orders and refunds). Booking.com's API needs managed-partner status, GetYourGuide has none and Viator's has no amounts, so those use CSV exports. Each sync reads the last 30 days (Sync days setting), one network per minute; Impact reads up to 5,000 actions per sync, and Tiqets up to 300 orders and 300 refunds.
+- A CSV import takes up to 5,000 rows, one import at a time.
+- The helper marks up to 100 managed links per site; links to programme hosts have no limit.
+- Network export headings vary; the mappings take the common ones. Rows that can't be read are listed on the import.
+
+## Development
+
+```sh
+pnpm --filter @cherwell/emdash-affiliates validate
+pnpm --filter @cherwell/emdash-affiliates typecheck
+pnpm --filter @cherwell/emdash-affiliates test
+pnpm --filter @cherwell/emdash-affiliates build
+```
+
+## Licence
+
+MIT © Cherwell Studio
+
+<!-- plugins/affiliates/docs/reference.md -->
+
+# Affiliate Links: reference
+
+Exact facts about `@cherwell/emdash-affiliates` 1.0.0 (registry slug `affiliates`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/affiliates/README.md).
+
+## Package
+
+| Import | What it is |
+| --- | --- |
+| `@cherwell/emdash-affiliates` | The plugin descriptor: pass it to `sandboxed` (or `plugins`) in `emdash()` in astro.config. |
+| `@cherwell/emdash-affiliates/sandbox` | The plugin's runtime bundle (what the sandbox loads). |
+| `@cherwell/emdash-affiliates/astro` | Site helpers for your Astro pages and middleware (see [Site helpers](#site-helpers)). |
+
+Requires EmDash `>=1.0.0`. Licence: MIT.
+
+## Capabilities
+
+What the plugin asks permission for when you install it, and why.
+
+| Capability | Why |
+| --- | --- |
+| `content:read` | notes which entries link to a programme's merchants, for the Pages screen. |
+| `network:request:unrestricted` | delivers webhooks to addresses the site owner enters, checks managed links' destinations still answer, and reads the Awin, Impact and Tiqets reporting APIs when you add their tokens. |
+
+No fixed host allow-list (`allowedHosts` is empty).
+
+## Settings
+
+Set under **Admin ▸ Plugins ▸ Affiliate Links ▸ Settings**. Keys are what the API and `ctx.kv` use.
+
+| Key | Type | Default | Label |
+| --- | --- | --- | --- |
+| `prefix` | string | `/go/` | Path the site serves tracked links on |
+| `disclosure` | string | `We earn a commission if you book through some links on this page, at no cost to you.` | Disclosure shown on pages with affiliate links |
+| `currency` | string | `GBP` | Default currency (ISO code) when a network sends none |
+| `serverKey` | secret |  | Server key (the same value as AFFILIATES_KEY in the site) |
+| `postbackSecret` | secret |  | Postback token (networks send it as ?token= or the X-Postback-Token header) |
+| `webhookSecret` | secret |  | Webhook signing secret |
+| `clickDays` | number (30–800) | `400` | Keep click records for (days; long enough for stays booked a year ahead) |
+| `healthChecks` | boolean | `true` | Check managed links' destinations weekly |
+| `syncDays` | number (1–90) | `30` | Reporting APIs: days of transactions to read each sync |
+| `awinApiToken` | secret |  | Awin API token (to sync transactions daily) |
+| `impactAuthToken` | secret |  | Impact auth token (to sync actions daily) |
+| `tiqetsApiToken` | secret |  | Tiqets API token (to sync orders and refunds daily) |
+| `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process) |
+| `auditDays` | number (30–3650) | `365` | Keep the audit trail for (days) |
+
+## Storage
+
+Plugin-owned collections (EmDash plugin storage), with their indexes.
+
+| Collection | Indexes | Unique |
+| --- | --- | --- |
+| `programmes` | `name`, `status`, `network` |  |
+| `links` | `createdAt`, `retiredAt`, `programmeId`, `retiredAt+createdAt` |  |
+| `clicks` | `day`, `programmeId`, `linkId` |  |
+| `conversions` | `occurredAt`, `status`, `programmeId`, `network`, `status+occurredAt` |  |
+| `imports` | `at` |  |
+| `audit` | `at`, `target`, `actor`, `target+at` |  |
+| `webhooks` | `createdAt` |  |
+| `deliveries` | `status`, `createdAt`, `status+nextAt` |  |
+
+## Admin pages
+
+| Path | Label | Group |
+| --- | --- | --- |
+| `/report` | Performance | Affiliates |
+| `/programmes` | Programmes | Affiliates |
+| `/links` | Managed links | Affiliates |
+| `/conversions` | Conversions | Affiliates |
+| `/networks` | Networks | Affiliates |
+| `/pages` | Pages linking | Affiliates |
+| `/webhooks` | Webhooks | Affiliates |
+| `/audit` | Audit trail | Affiliates |
+
+Dashboard widgets: Affiliates (`clicks`, third).
+
+## Hooks
+
+- `plugin:activate`
+- `cron`
+- `content:afterSave`
+- `content:afterDelete`
+
+## Routes
+
+Served at `/_emdash/api/plugins/affiliates/<route>`. Public routes need no EmDash session; the others need the permission shown.
+
+| Route | Methods | Access | Notes |
+| --- | --- | --- | --- |
+| `config` | GET | public | Cache-Control public, max-age=60 |
+| `click` | POST | public (needs `x-server-key`) | json body |
+| `postback` | GET, POST | public (needs `x-postback-token`) | text body |
+| `programmes/list` | POST | `content:edit_any` |  |
+| `programmes/save` | POST | `settings:manage` |  |
+| `links/list` | POST | `content:edit_any` |  |
+| `links/create` | POST | `content:edit_any` |  |
+| `links/retire` | POST | `content:edit_any` |  |
+| `links/decorate` | POST | `content:edit_any` |  |
+| `report` | POST | `content:edit_any` |  |
+| `pages` | POST | `content:edit_any` |  |
+| `conversions/list` | POST | `content:edit_any` |  |
+| `admin` | POST | `content:edit_any` |  |
+
+## MCP tools
+
+Available to AI agents through EmDash's MCP server, with the same permissions as the route each calls.
+
+### `affiliate_programmes_list`
+
+List affiliate programmes: network, hosts, status, dates and whether every link to their hosts is tracked.
+
+Route `programmes/list`; needs `content:edit_any`.
+
+No input.
+
+### `affiliate_link_create`
+
+Create a managed affiliate link (/go/<slug>) to a merchant page. The programme is found from the URL's host unless given.
+
+Route `links/create`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `destination` | string | yes | max length 2048 |
+| `name` | string |  | max length 200 |
+| `slug` | string |  | max length 61 |
+| `programmeId` | string |  | max length 60 |
+
+### `affiliate_link_retire`
+
+Retire a managed link. It keeps redirecting, untracked.
+
+Route `links/retire`; needs `content:edit_any`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `slug` | string | yes | max length 61 |
+
+### `affiliate_links_decorate`
+
+Show how the site would render up to 50 URLs: tracked /go/ link and programme, or plain.
+
+Route `links/decorate`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `urls` | array | yes |  |
+
+### `affiliate_report`
+
+Clicks, conversions and commission by programme and by page over the last N days (default 30).
+
+Route `report`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `days` | integer |  | ≥ 1, ≤ 400 |
+
+### `affiliate_pages`
+
+Entries linking to an affiliate programme's hosts, optionally for one host.
+
+Route `pages`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `host` | string |  | max length 200 |
+
+### `affiliate_conversions_list`
+
+List reported conversions, newest first, optionally by status.
+
+Route `conversions/list`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `status` | "pending" \| "approved" \| "paid" \| "declined" |  |  |
+| `cursor` | string |  | max length 500 |
+| `limit` | integer |  | ≥ 1, ≤ 100 |
+
+## Site helpers
+
+Type declarations of the site helpers, as published. Import them from the paths shown.
+
+### `@cherwell/emdash-affiliates/astro`
+
+```ts
+import { Decorated } from "./match.js";
+
+//#region src/astro.d.ts
+type Call = (id: string, method: string, path: string, req: Request) => Promise<unknown>;
+interface Ctx {
+  request: Request;
+  url: URL;
+  params?: Record<string, string | undefined>;
+  locals: Record<string, unknown> & {
+    emdash?: {
+      handlePublicPluginApiRoute?: Call;
+    };
+  };
+}
+interface AffiliatesOptions {
+  pluginId?: string;
+  /** Your own hosts, so /go/ links written as absolute URLs are recognised. Defaults to the request's host. */
+  hosts?: string[];
+}
+declare function affiliates(ctx: Ctx, opts?: AffiliatesOptions): Promise<{
+  decorate: (href: string | null | undefined, rel?: string | null) => Decorated;
+  decoratePortableText: <T>(value: T) => T;
+  hasAffiliateLinks: (value: unknown) => boolean;
+  disclosure: string;
+  prefix: string;
+  page: string;
+}>;
+interface GoRouteOptions {
+  /** The plugin's server key (its "Server key" setting). */
+  key: string | undefined;
+  pluginId?: string;
+}
+/**
+ * /go/<slug> and /go/u?to=<url>. Answers 302 to the network's tracked link
+ * (or the merchant, untracked, for a retired link or paused programme), and
+ * 404 for anything the plugin doesn't recognise, so it is never an open
+ * redirect. Mount it at src/pages/go/[...path].ts.
+ */
+declare function goRoute(opts: GoRouteOptions): {
+  GET: (ctx: Ctx) => Promise<Response>;
+  HEAD: (ctx: Ctx) => Promise<Response>;
+};
+//#endregion
+export { AffiliatesOptions, GoRouteOptions, affiliates, goRoute };
+```
+
+### `@cherwell/emdash-affiliates`
+
+```ts
+//#region src/match.d.ts
+/**
+ * Which links are affiliate links. Pure, so the site helper and the plugin
+ * share it. In order:
+ *
+ * 1. a managed link written as its path (/go/<slug>), while its programme is active;
+ * 2. a managed link's exact destination (host without www, case and trailing
+ *    slash ignored), which becomes /go/<slug>;
+ * 3. any link to an active programme's host (or a subdomain, most specific
+ *    host winning) when the programme tracks its hosts; it becomes
+ *    /go/u?to=<url>. The redirect checks the host again, so /go/u is never
+ *    an open redirect.
+ *
+ * Nothing stored changes: pausing a programme turns its links back into plain
+ * links on the next render.
+ */
+interface PublicProgramme {
+  id: string;
+  name: string;
+  network: string;
+  hosts: string[];
+  autoLink: boolean;
+  active: boolean;
+}
+interface PublicLink {
+  slug: string;
+  programmeId: string;
+  destination: string;
+}
+interface PublicConfig {
+  programmes: PublicProgramme[];
+  links: PublicLink[];
+  prefix: string;
+  disclosure: string;
+}
+interface Decorated {
+  href: string;
+  rel: string;
+  isAffiliate: boolean;
+  programme: string | null;
+}
+declare function hostOf(url: string): string | null;
+/** Host without www, path without trailing slash, no fragment; query kept. */
+declare function normalise(url: string): string | null;
+/** The active programme covering a host, most specific host first. */
+declare function programmeForHost(programmes: PublicProgramme[], host: string, autoOnly?: boolean): PublicProgramme | null;
+interface Matcher {
+  decorate(href: string, rel?: string | null): Decorated;
+  hasAffiliateLinks(value: unknown): boolean;
+}
+declare function matcher(config: PublicConfig, ownHosts?: string[]): Matcher;
+/** Every http(s) href in an entry's data (Portable Text link marks and URL fields). */
+declare function hrefsIn(value: unknown, out?: Set<string>, depth?: number): Set<string>;
+//#endregion
+export { Decorated, Matcher, PublicConfig, PublicLink, PublicProgramme, hostOf, hrefsIn, matcher, normalise, programmeForHost };
+```
+
+---
+
+<!-- plugins/crm/README.md -->
+
+# CRM and Memberships for EmDash
+
+
+**Organisations, people, membership renewals, listing claims and a members area for EmDash.**
+
+A CRM for organisations that have members: tourism boards, chambers of commerce, business improvement districts, clubs and associations. It keeps organisations and people, membership terms and renewals, claims on your listings, follow-up tasks and a timeline, and lets members sign in to look after their own details.
+
+- **Organisations and people.** People can belong to several organisations, each with a role (owner, manager, billing, contact, or your own). Membership history is kept with dates, and every record can carry custom fields.
+- **Memberships.**
+  - Plans you define, for an organisation or an individual.
+  - Optional scopes (a site, a branch, a programme), a set term length and one currency.
+  - An unpaid renewal waits beside the active term until it's marked paid.
+  - Reminders go out before renewal (to the billing role first), and terms lapse after a grace period.
+- **Claims.**
+  - Visitors can claim an entry ("Is this your business?") and confirm by email; the confirm page posts back, so mail scanners can't confirm for them.
+  - Each claim is scored (for example, does the email domain match the website?).
+  - Staff approve, hold or reject. An approved claimant becomes an owner, and the existing owners are told.
+- **Members area.** Members sign in to see and update their organisation, invite colleagues (never into a role above their own), and message the team. The CRM issues a signed, short-lived *member pass* that other plugins can trust.
+- **For teams and tools:**
+  - tasks with due dates
+  - a timeline where staff choose what members can see
+  - CSV import in the background
+  - a JSON API and MCP tools
+  - signed webhooks
+  - an audit trail
+  - data-protection tools to export or erase a person
+- **Built for a sandbox.** Every request stays inside Cloudflare's subrequest limit; long jobs run in batches.
+
+Memberships are invoiced outside the plugin: staff record each term's amount and invoice reference and mark it paid. There is no payment processor.
+
+## Documentation
+
+- [Overview](docs/overview.md): what it does and who it's for.
+- [Installation](docs/install.md): install, settings and site wiring.
+- [FAQ](docs/faq.md): payments, sign-in, claims, data requests and sandbox limits.
+- [Reference](docs/reference.md): every setting, route, MCP tool and storage collection, generated from the code.
+- [llms.txt](llms.txt): a summary for AI agents.
+
+## Install
+
+From the EmDash registry: **Admin ▸ Plugins ▸ Browse**, then search for *CRM and Memberships*.
+
+From npm:
+
+```sh
+npm install @cherwell/emdash-crm
+```
+
+```ts
+import crm from "@cherwell/emdash-crm";
+emdash({ plugins: [crm] }); // or sandboxed: [crm]
+```
+
+Then set at least **Plans** (e.g. `bronze,silver,gold`). For claims, set **Collections people may claim**. For a members area, set a **Member pass key** and **Server key** (see below).
+
+## Roles and permissions
+
+Roles are listed highest first, each with its permissions. Here are the defaults:
+
+```json
+{
+  "owner":   ["*"],
+  "manager": ["profile.update", "organisation.update", "entries.update", "people.invite", "membership.view", "report.view", "notify"],
+  "billing": ["profile.update", "membership.view", "billing.view"],
+  "contact": ["profile.update", "report.view"]
+}
+```
+
+Permission names are free text. The CRM itself checks these:
+
+- `organisation.update`
+- `people.invite`
+- `people.manage`
+- `membership.view`
+- `notify`: the people who receive notifications about the organisation's entries
+
+Other plugins check their own names through the member pass. Add them to your roles as you need them (for example `listing.update` or `enquiries.view`).
+
+## Members area
+
+Members are EmDash **Subscribers**: they sign in with a magic link and use pages you build on your site. The site kit does the plumbing:
+
+```ts
+import { crmClient, sendSignInLink, submitClaim, confirmClaim } from "@cherwell/emdash-crm/astro";
+
+// Sign-in page (POST)
+await sendSignInLink(Astro, { key: env.CRM_KEY, email, next: "/members", adapter, createMagicLinkUrl });
+
+// Any members page
+const crm = crmClient(Astro);
+const me = await crm.me();          // organisations, roles, plans, entries, and a signed pass for each
+const org = await crm.organisation(me.orgs[0].orgId);
+```
+
+Set the plugin's **Server key** to the same long random value as your site's `CRM_KEY`. Signed-out visitors only reach EmDash's public runtime, so sign-in uses key-guarded routes that browsers can't use to test addresses. Links are only mailed to your own hosts, plus any listed in **Other hosts sign-in links may point to**.
+
+### The member pass
+
+`crm.me()` returns a pass for each organisation: a short-lived (15-minute) token signed with HMAC-SHA256. It holds:
+
+- `sub`: the member's email
+- the organisation's id and name
+- the member's role and permissions
+- active plans per scope
+- the entries the organisation runs
+- who gets notifications
+
+A plugin that shares the **Member pass key** verifies it with `verifyPass` from `@cherwell/emdash-crm/assertion`. That's how a private portal can trust CRM membership without reading the CRM's storage.
+
+## Claims
+
+1. Set **Collections people may claim**, e.g. `listing`.
+2. Add a form to your entry pages that calls `submitClaim(Astro, formData, "listing:<id>")`.
+3. Add a page at `/claim/confirm`. It shows a button; on POST it calls `confirmClaim(Astro, token)`.
+
+The answer is always "check your email", so the form reveals nothing. The form is rate-limited per address, per IP and per entry, and takes an optional Cloudflare Turnstile check. Unconfirmed claims are deleted after 7 days.
+
+**Score signals:**
+
+| Signal | Points |
+|---|---|
+| Email domain matches the organisation's or entry's website | +50 |
+| Email already on the organisation's record | +60 |
+| Free email provider | −20 |
+| A claim for the entry was rejected in the last year | −30 |
+
+Set **Approve confirmed claims at this score** to approve automatically, for example at 50.
+
+## Settings
+
+| Setting | Default | |
+|---|---|---|
+| Plans | `standard` | Lowest first. |
+| Scopes | none | E.g. site keys. Empty means one membership covers everything. |
+| Currency | `GBP` | |
+| Term | 12 months | |
+| Roles | the defaults above | JSON. |
+| Owner role / billing role | `owner` / `billing` | |
+| Notify permission | `notify` | |
+| Reminders | `60,30,7,0` | Days before renewal. |
+| Grace | 30 days | Before an unpaid term lapses. |
+| Signature, reply-to | none | Used in every email. |
+| Members sign-in page | `/members/sign-in` | |
+| Other sign-in hosts | none | For multisite. |
+| Collections people may claim | none (claims off) | |
+| Auto-approve score | 0 (never) | |
+| Free email domains | common providers | |
+| Member pass key | none | |
+| Server key | none | |
+| Webhook secret | none | |
+| Turnstile secret | none | |
+| Call budget | 28 | Host calls per background run. Raise it when running in-process. |
+| Audit and claim retention | 730 / 365 days | |
+| Custom fields on organisations and on people | none | JSON. |
+
+Custom fields use the same format as the other Cherwell plugins:
+
+```json
+[{ "key": "vatNumber", "label": "VAT number", "type": "text" },
+ { "key": "dietary", "label": "Dietary needs", "type": "text", "personal": true }]
+```
+
+Fields marked `personal` are included in data exports and cleared on erasure.
+
+## Capabilities
+
+| Capability | Why |
+|---|---|
+| `content:read` | Link organisations to the entries they run, and name an entry being claimed. |
+| `email:send` | Claim confirmations and decisions, renewal reminders, sign-in links. |
+| `network:request:unrestricted` | Webhooks to addresses you enter, and Turnstile checks. |
+
+## API
+
+All routes are under `/_emdash/api/plugins/crm/`. Responses are `{ ok: true, … }` or `{ ok: false, error, fields? }`.
+
+**Staff (editors and above):**
+
+| Route | Does |
+|---|---|
+| `organisations/list` | Lists organisations, filtered by `q`, `status`, `cursor` or `limit`. |
+| `organisations/get` | Reads one organisation (`id`). |
+| `organisations/create` | Creates an organisation. |
+| `organisations/update` | Updates an organisation. |
+| `people/find` | Finds people by `email` or name prefix `q`. |
+| `people/update` | Updates a person. |
+| `memberships/record` | Records a term (`memberType`, `memberId`, `plan`, `scope`, `startsOn`, `amount`, `invoiceRef`, `paid`). |
+| `memberships/pay` | Marks a term paid. |
+| `activities/add` | Adds a timeline entry. |
+| `tasks/list` | Lists tasks. |
+| `tasks/create` | Creates a task. |
+| `tasks/complete` | Completes a task. |
+| `claims/decide` | Approves, holds or rejects a claim. |
+
+**Administrators:** `privacy/export`, `privacy/erase` (each takes `email`).
+
+**Members (any signed-in user, scoped to their own email):**
+
+- `member/me`
+- `member/org`
+- `member/org/update`
+- `member/people/invite`
+- `member/people/role`
+- `member/contact`
+
+**Public:**
+
+- `claims/submit`
+- `claims/confirm`
+- `people/known` and `member/send-link` (server key required)
+- `privacy/download` (GET; needs a signed link from **Data requests**, valid for 10 minutes)
+
+### MCP tools
+
+Turn them on in **Admin ▸ Plugins ▸ CRM ▸ MCP**.
+
+- **Read:** `crm_organisations_list`, `crm_organisation_get`, `crm_people_find`, `crm_tasks_list`
+- **Create:** `crm_organisation_create`, `crm_note_add`, `crm_task_create`
+- **Marked destructive** (they change records or what members see, so an agent must confirm): `crm_organisation_update`, `crm_membership_record`, `crm_claim_decide`
+
+## Webhooks
+
+**Events:**
+
+- **Organisations:** `crm.organisation.created`, `.updated`, `.archived`
+- **People:** `crm.person.created`, `.updated`, `.joined`, `.left`, `.role_changed`, `.erased`
+- **Memberships:** `crm.membership.created`, `.activated`, `.lapsed`, `.cancelled`
+- **Claims:** `crm.claim.verified`, `.approved`, `.rejected`, `.held`
+- **Other:** `crm.task.created`, `crm.member.message`
+
+Use `crm.membership.*` to subscribe to a group. For signing, retries and verification, see the [Short Links README](../shortlinks/README.md#webhooks); every Cherwell plugin uses the same format.
+
+## Data protection
+
+**Data requests** (administrators) finds everything held about an email address. From there you can:
+
+- **Download it** as JSON, through a signed link valid for 10 minutes: the person, their organisations and roles, memberships, claims, tasks and their own messages.
+- **Erase the person.** Their name, contact details and personal custom fields are removed. They leave every organisation, and their own messages and claims are deleted. The row stays, anonymised, so membership history stays consistent.
+
+Erasing the last owner of an organisation is refused until another owner is added. Every request is in the audit trail.
+
+## Limits
+
+**Batched work:**
+
+- Renewals run hourly, up to about three reminders and five lapses per run in a Cloudflare sandbox. Raise **Call budget** when running in-process.
+- Imports run each row as up to three steps, in the background.
+
+**Lists and limits:**
+
+- Member pages list up to five organisations per person.
+- Notifications go to the first five people with the notify permission.
+- Admin lists page 50 at a time.
+
+## Development
+
+In this monorepo:
+
+```sh
+pnpm --filter @cherwell/emdash-crm validate
+pnpm --filter @cherwell/emdash-crm typecheck
+pnpm --filter @cherwell/emdash-crm test
+pnpm --filter @cherwell/emdash-crm build
+```
+
+## Licence
+
+MIT © Cherwell Studio
+
+<!-- plugins/crm/docs/reference.md -->
+
+# CRM and Memberships: reference
+
+Exact facts about `@cherwell/emdash-crm` 1.0.0 (registry slug `crm`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/README.md).
+
+## Package
+
+| Import | What it is |
+| --- | --- |
+| `@cherwell/emdash-crm` | The plugin descriptor: pass it to `sandboxed` (or `plugins`) in `emdash()` in astro.config. |
+| `@cherwell/emdash-crm/sandbox` | The plugin's runtime bundle (what the sandbox loads). |
+| `@cherwell/emdash-crm/assertion` | Site helpers for your Astro pages and middleware (see [Site helpers](#site-helpers)). |
+| `@cherwell/emdash-crm/astro` | Site helpers for your Astro pages and middleware (see [Site helpers](#site-helpers)). |
+
+Requires EmDash `>=1.0.0`. Licence: MIT.
+
+## Capabilities
+
+What the plugin asks permission for when you install it, and why.
+
+| Capability | Why |
+| --- | --- |
+| `content:read` |  |
+| `email:send` |  |
+| `network:request:unrestricted` |  |
+
+No fixed host allow-list (`allowedHosts` is empty).
+
+## Settings
+
+Set under **Admin ▸ Plugins ▸ CRM and Memberships ▸ Settings**. Keys are what the API and `ctx.kv` use.
+
+| Key | Type | Default | Label |
+| --- | --- | --- | --- |
+| `plans` | string | `standard` | Membership plans, lowest first (comma-separated) |
+| `scopes` | string |  | What a membership can cover (comma-separated, e.g. site keys); leave empty if one membership covers everything |
+| `currency` | string | `GBP` | Currency (ISO code) |
+| `termMonths` | number (1–60) | `12` | Membership term (months) |
+| `roles` | string |  | Roles and permissions as JSON, highest role first (see the README); empty uses the defaults |
+| `ownerRole` | string | `owner` | The role that owns an organisation |
+| `billingRole` | string | `billing` | The role that gets renewal reminders |
+| `notifyPermission` | string | `notify` | Permission that receives notifications about an organisation's entries |
+| `reminderDays` | string | `60,30,7,0` | Renewal reminders, days before (comma-separated) |
+| `graceDays` | number (0–180) | `30` | Days after renewal before an unpaid membership lapses |
+| `senderName` | string |  | Signature at the end of emails |
+| `replyTo` | email |  | Reply-to address for emails |
+| `membersUrl` | string | `/members/sign-in` | Members area sign-in page |
+| `memberHosts` | string |  | Other hosts sign-in links may point to (comma-separated, for multisite) |
+| `claimCollections` | string |  | Collections people may claim (comma-separated); empty turns claims off |
+| `claimAutoApprove` | number (0–300) | `0` | Approve confirmed claims at this score (0 = never) |
+| `freeMailDomains` | string |  | Free email domains (lower a claim's score) |
+| `passKey` | secret |  | Member pass key (share with plugins that trust CRM members) |
+| `serverKey` | secret |  | Server key (the site's CRM_KEY, for members sign-in) |
+| `webhookSecret` | secret |  | Webhook signing secret |
+| `turnstileSecret` | secret |  | Cloudflare Turnstile secret key (optional, protects the claim form) |
+| `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process) |
+| `auditDays` | number (30–3650) | `730` | Keep the audit trail for (days) |
+| `claimDays` | number (30–3650) | `365` | Keep decided claims for (days) |
+| `orgFields` | string |  | Custom fields on organisations (JSON; see the README) |
+| `personFields` | string |  | Custom fields on people (JSON; see the README) |
+
+## Storage
+
+Plugin-owned collections (EmDash plugin storage), with their indexes.
+
+| Collection | Indexes | Unique |
+| --- | --- | --- |
+| `organisations` | `status`, `nameKey`, `email`, `updatedAt`, `status+nameKey` |  |
+| `people` | `nameKey`, `createdAt` | `email` |
+| `links` | `orgId`, `personId`, `role` | `key` |
+| `memberships` | `memberId`, `status`, `scope`, `renewsOn`, `nextReminderOn`, `status+renewsOn`, `status+nextReminderOn` |  |
+| `activities` | `orgId`, `createdAt`, `orgId+createdAt` |  |
+| `tasks` | `orgId`, `personId`, `assignee`, `dueOn`, `done`, `done+dueOn`, `done+assignee`, `orgId+done` |  |
+| `claims` | `status`, `entryRef`, `email`, `createdAt`, `entryRef+status`, `status+createdAt` | `tokenHash` |
+| `audit` | `at`, `target`, `actor`, `target+at` |  |
+| `webhooks` | `createdAt` |  |
+| `deliveries` | `status`, `createdAt`, `status+nextAt` |  |
+
+## Admin pages
+
+| Path | Label | Group |
+| --- | --- | --- |
+| `/organisations` | Organisations | CRM |
+| `/renewals` | Renewals | CRM |
+| `/claims` | Claims | CRM |
+| `/tasks` | Tasks | CRM |
+| `/import` | Import | CRM |
+| `/privacy` | Data requests | CRM |
+| `/webhooks` | Webhooks | CRM |
+| `/audit` | Audit trail | CRM |
+
+Dashboard widgets: CRM (`overview`, half).
+
+## Hooks
+
+- `plugin:activate`
+- `cron`
+
+## Routes
+
+Served at `/_emdash/api/plugins/crm/<route>`. Public routes need no EmDash session; the others need the permission shown.
+
+| Route | Methods | Access | Notes |
+| --- | --- | --- | --- |
+| `member/me` | POST | `content:read` |  |
+| `member/org` | POST | `content:read` |  |
+| `member/org/update` | POST | `content:read` |  |
+| `member/people/invite` | POST | `content:read` |  |
+| `member/people/role` | POST | `content:read` |  |
+| `member/contact` | POST | `content:read` |  |
+| `people/known` | POST | public (needs `x-server-key`) | json body |
+| `member/send-link` | POST | public (needs `x-server-key`) | json body |
+| `claims/submit` | POST | public |  |
+| `claims/confirm` | POST | public |  |
+| `privacy/download` | GET | public | raw response |
+| `organisations/list` | POST | `content:edit_any` |  |
+| `organisations/get` | POST | `content:edit_any` |  |
+| `organisations/create` | POST | `content:edit_any` |  |
+| `organisations/update` | POST | `content:edit_any` |  |
+| `people/find` | POST | `content:edit_any` |  |
+| `people/update` | POST | `content:edit_any` |  |
+| `memberships/record` | POST | `content:edit_any` |  |
+| `memberships/pay` | POST | `content:edit_any` |  |
+| `activities/add` | POST | `content:edit_any` |  |
+| `tasks/list` | POST | `content:edit_any` |  |
+| `tasks/create` | POST | `content:edit_any` |  |
+| `tasks/complete` | POST | `content:edit_any` |  |
+| `claims/decide` | POST | `content:edit_any` |  |
+| `privacy/export` | POST | `users:manage` |  |
+| `privacy/erase` | POST | `users:manage` |  |
+| `admin` | POST | `content:edit_any` |  |
+
+## MCP tools
+
+Available to AI agents through EmDash's MCP server, with the same permissions as the route each calls.
+
+### `crm_organisations_list`
+
+List CRM organisations by name prefix or status, with cursor paging.
+
+Route `organisations/list`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `q` | string |  | max length 80 |
+| `status` | "prospect" \| "active" \| "lapsed" \| "archived" |  |  |
+| `cursor` | string |  | max length 500 |
+| `limit` | integer |  | ≥ 1, ≤ 100 |
+
+### `crm_organisation_get`
+
+Read one organisation with its people and roles, membership terms and recent timeline.
+
+Route `organisations/get`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string | yes | min length 1, max length 40 |
+
+### `crm_organisation_create`
+
+Add an organisation to the CRM.
+
+Route `organisations/create`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `name` | string | yes | min length 1, max length 160 |
+| `status` | "prospect" \| "active" \| "lapsed" \| "archived" |  |  |
+| `email` | string \| "" |  |  |
+| `phone` | string |  | max length 40 |
+| `website` | string |  | max length 500 |
+| `address` | object |  |  |
+| `tags` | array |  |  |
+| `entries` | array |  |  |
+| `notifyEmails` | array |  |  |
+| `custom` | object |  |  |
+
+### `crm_organisation_update`
+
+Change an organisation's details, tags, status or linked entries.
+
+Route `organisations/update`; needs `content:edit_any`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `name` | string |  | min length 1, max length 160 |
+| `status` | "prospect" \| "active" \| "lapsed" \| "archived" |  |  |
+| `email` | string \| "" |  |  |
+| `phone` | string |  | max length 40 |
+| `website` | string |  | max length 500 |
+| `address` | object |  |  |
+| `tags` | array |  |  |
+| `entries` | array |  |  |
+| `notifyEmails` | array |  |  |
+| `custom` | object |  |  |
+| `id` | string | yes |  |
+
+### `crm_people_find`
+
+Find people by exact email or name prefix.
+
+Route `people/find`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `email` | string |  | max length 254 |
+| `q` | string |  | max length 80 |
+| `cursor` | string |  | max length 500 |
+
+### `crm_note_add`
+
+Add a note, call, email or meeting to an organisation's timeline; visibleToMember shows it to the organisation.
+
+Route `activities/add`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `orgId` | string | yes | min length 1, max length 40 |
+| `text` | string | yes | min length 1, max length 4000 |
+| `kind` | "note" \| "call" \| "email" \| "meeting" |  |  |
+| `visibleToMember` | boolean |  |  |
+
+### `crm_membership_record`
+
+Record a membership term for an organisation or person (paid or awaiting payment).
+
+Route `memberships/record`; needs `content:edit_any`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `memberType` | "organisation" \| "person" | yes | default "organisation" |
+| `memberId` | string | yes | min length 1, max length 40 |
+| `plan` | string | yes | min length 1, max length 60 |
+| `scope` | string | yes | max length 60, default "" |
+| `startsOn` | string |  |  |
+| `amount` | number |  | ≥ 0, ≤ 1000000 |
+| `invoiceRef` | string |  | max length 80 |
+| `paid` | boolean |  |  |
+
+### `crm_tasks_list`
+
+List open follow-up tasks, optionally only mine.
+
+Route `tasks/list`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `mine` | boolean |  |  |
+| `cursor` | string |  |  |
+
+### `crm_task_create`
+
+Create a follow-up task with a due date.
+
+Route `tasks/create`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `title` | string | yes | min length 1, max length 200 |
+| `orgId` | string \| null |  |  |
+| `personId` | string \| null |  |  |
+| `assignee` | string \| null |  |  |
+| `dueOn` | string | yes |  |
+
+### `crm_claim_decide`
+
+Approve, hold or reject a verified claim (rejection needs a reason, sent to the claimant).
+
+Route `claims/decide`; needs `content:edit_any`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string | yes | min length 1, max length 40 |
+| `decision` | "approve" \| "reject" \| "hold" | yes |  |
+| `reason` | string |  | max length 1000 |
+
+## Site helpers
+
+Type declarations of the site helpers, as published. Import them from the paths shown.
+
+### `@cherwell/emdash-crm/assertion`
+
+```ts
+//#region src/assertion.d.ts
+/**
+ * A member pass: a short-lived, signed statement from the CRM of who the
+ * caller is in one organisation. Other plugins can't read CRM storage, so a
+ * portal plugin that shares the key verifies this instead of asking.
+ *
+ *   base64url(JSON payload) + "." + base64url(HMAC-SHA256(payload, key))
+ *
+ * Web Crypto only, so it runs in a sandbox isolate.
+ */
+interface MemberPass {
+  /** Always "crm-member": a pass made for one purpose can't be replayed for another. */
+  aud: "crm-member";
+  /** Format version. */
+  v: 1;
+  /** Caller's email, as EmDash authenticated it. */
+  sub: string;
+  org: string;
+  orgName: string;
+  role: string;
+  perms: string[];
+  /** Active plan per scope ("" when scopes aren't used). */
+  plans: Record<string, string>;
+  /** Content entries the organisation runs, as "collection:id". */
+  entries: string[];
+  /** Who gets notifications for those entries (e.g. enquiries). */
+  notify: string[];
+  /** Issued and expiry times, seconds since epoch. */
+  iat: number;
+  exp: number;
+}
+declare function signPass(pass: MemberPass, key: string): Promise<string>;
+/** The pass, or null when the signature, shape or expiry is wrong. */
+declare function verifyPass(token: string, key: string, now?: number): Promise<MemberPass | null>;
+//#endregion
+export { MemberPass, signPass, verifyPass };
+```
+
+### `@cherwell/emdash-crm/astro`
+
+```ts
+//#region src/astro.d.ts
+/**
+ * Site side of CRM and Memberships: claim forms, the claim confirm page,
+ * members sign-in, and a typed client for members-area pages.
+ *
+ *   import { crmClient, submitClaim, confirmClaim, sendSignInLink } from "@cherwell/emdash-crm/astro";
+ *
+ * Everything calls the plugin in-process through EmDash's own handlers, so
+ * route permissions are enforced as for any request.
+ */
+interface Handlers {
+  handlePluginApiRoute?: (id: string, method: string, path: string, req: Request, user?: unknown) => Promise<{
+    data?: unknown;
+    error?: {
+      code: string;
+    };
+  }>;
+  handlePublicPluginApiRoute?: (id: string, method: string, path: string, req: Request) => Promise<{
+    data?: unknown;
+  }>;
+}
+interface AstroLike {
+  request: Request;
+  url: URL;
+  locals: {
+    emdash?: Handlers;
+    user?: {
+      id: string;
+      email: string;
+      name: string | null;
+      role: number;
+    };
+  } & Record<string, unknown>;
+  clientAddress?: string;
+}
+type Result<T> = ({
+  ok: true;
+} & T) | {
+  ok: false;
+  error: string;
+  fields?: Record<string, string>;
+};
+/** A typed client for members-area pages, acting as the signed-in user. */
+declare function crmClient(ctx: AstroLike): {
+  me: () => Promise<Result<{
+    known: boolean;
+    person?: {
+      name: string;
+      email: string;
+    };
+    orgs: MemberOrg[];
+  }>>;
+  organisation: (orgId: string) => Promise<Result<MemberOrgDetail>>;
+  updateOrganisation: (input: {
+    orgId: string;
+    email?: string;
+    phone?: string;
+    website?: string;
+    notifyEmails?: string[];
+  }) => Promise<Result<object>>;
+  invite: (input: {
+    orgId: string;
+    email: string;
+    name?: string;
+    role: string;
+    jobTitle?: string;
+  }) => Promise<Result<{
+    email: string;
+  }>>;
+  changeRole: (input: {
+    orgId: string;
+    personId: string;
+    role?: string;
+    remove?: boolean;
+  }) => Promise<Result<object>>;
+  contactTeam: (orgId: string, message: string) => Promise<Result<object>>;
+};
+interface MemberOrg {
+  orgId: string;
+  orgName: string;
+  role: string;
+  perms: string[];
+  plans: Record<string, string>;
+  entries: string[];
+  /** Signed member pass for plugins that trust the CRM. */
+  pass: string | null;
+}
+interface MemberOrgDetail {
+  organisation: {
+    id: string;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    website: string | null;
+    entries: string[];
+    notifyEmails: string[];
+  };
+  you: {
+    role: string;
+    perms: string[];
+  };
+  people: Array<{
+    personId: string;
+    name: string;
+    email: string;
+    role: string;
+    jobTitle: string | null;
+    primary: boolean;
+  }>;
+  memberships: Array<{
+    plan: string;
+    scope: string;
+    status: string;
+    startsOn: string;
+    renewsOn: string;
+  }>;
+  timeline: Array<{
+    kind: string;
+    text: string;
+    by: string | null;
+    at: string;
+  }>;
+}
+/** Send a claim from a site form (FormData or a plain object). Always answers the same way. */
+declare function submitClaim(ctx: AstroLike, form: FormData | Record<string, unknown>, entry: string, scope?: string): Promise<Result<object>>;
+/**
+ * The page the confirmation email links to should show a button that posts
+ * the token back; call this on that POST. (Confirming on GET would let mail
+ * scanners confirm claims for people.)
+ */
+declare function confirmClaim(ctx: AstroLike, token: string): Promise<Result<{
+  status: string;
+}>>;
+/**
+ * Members sign-in: if the CRM knows this address, make sure there's an
+ * EmDash account for it (Subscriber role) and have the CRM email a magic
+ * link that lands on `next`. Signed-out visitors get a public-only runtime
+ * in EmDash, so the site passes in an auth adapter on its own database:
+ *
+ *   import { createKyselyAdapter } from "@emdash-cms/auth/adapters/kysely";
+ *   import { createMagicLinkUrl } from "@emdash-cms/auth";
+ *   await sendSignInLink(Astro, { key: env.CRM_KEY, adapter: createKyselyAdapter(db), createMagicLinkUrl, email, next: "/members" });
+ */
+declare function sendSignInLink(ctx: AstroLike, opts: {
+  key: string;
+  email: string;
+  next?: string;
+  siteName?: string;
+  adapter: {
+    getUserByEmail(email: string): Promise<{
+      id: string;
+      email: string;
+    } | null>;
+    createUser(u: Record<string, unknown>): Promise<{
+      id: string;
+      email: string;
+    }>;
+  };
+  createMagicLinkUrl: (adapter: never, user: {
+    id: string;
+    email: string;
+  }, baseUrl: string) => Promise<string>;
+}): Promise<void>;
+//#endregion
+export { AstroLike, MemberOrg, MemberOrgDetail, confirmClaim, crmClient, sendSignInLink, submitClaim };
+```
+
+---
+
+<!-- plugins/multisite/README.md -->
+
+# Multisite for EmDash
+
+
+**Several sites on their own domains, one EmDash install, one pool of content.**
+
+Serve several websites on their own domains from one EmDash install and one pool of content. Each entry says which sites it appears on, and can be worded differently on each. Each site has its own domains, locale, settings, sitemap and robots.txt. Editors work in one admin.
+
+- **Sites in the admin.** Name, key, domains (the first is canonical), languages, plus any per-site fields you define, such as brand colour, analytics id or contact email. Changes reach your site within a minute.
+- **One content pool.** Sites are terms of a `site` taxonomy, so EmDash's own filtering does the work (`where: { site: "north-shore" }`), and editors tick sites in the entry's Site box or the **Sites** panel.
+- **Per-site wording.** Choose which fields may differ per site, for example a listing's summary or tip. The panel edits them, and the site kit applies only those fields, so an override can never change an entry's id, slug, status or SEO.
+- **A rule that keeps things tidy.** Shared entries can't be published or scheduled until they name a site. A background scan finds entries that aren't on any site yet and assigns them in bulk.
+- **Proper multi-domain behaviour:**
+  - each host resolves to its site
+  - secondary domains redirect (301) to the canonical one
+  - unknown hosts get a 404 (in production)
+  - responses carry `Vary: Host` unless they already set `Vary`
+  - a `cacheTags()` helper names the site in route-cache tags
+  - per-host sitemap and robots helpers
+  - hreflang alternates when an entry appears on sites in different languages
+- **For teams and tools:** an API, MCP tools, signed webhooks and an audit trail.
+
+## Documentation
+
+- [Overview](docs/overview.md): what it does and who it is for.
+- [Installation](docs/install.md): install and wire up your site.
+- [FAQ](docs/faq.md): common questions.
+- [Reference](docs/reference.md): every setting, route, MCP tool and storage collection, generated from the code.
+- [llms.txt](llms.txt): the same facts for AI agents.
+
+## Install
+
+From the EmDash registry: **Admin ▸ Plugins ▸ Browse**, then search for *Multisite*. Or from npm:
+
+```sh
+npm install @cherwell/emdash-multisite
+```
+
+1. Add a taxonomy named `site` to the collections you share, in **Admin ▸ Taxonomies** or your seed file.
+2. In the plugin's settings, list those collections under **Collections shared between sites**.
+3. Add your sites on the **Sites** page.
+4. Add the middleware:
+
+```ts
+// src/middleware.ts
+import { multisite } from "@cherwell/emdash-multisite/astro";
+import { defineMiddleware } from "astro:middleware";
+
+const resolve = multisite({ dev: import.meta.env.DEV });
+export const onRequest = defineMiddleware((ctx, next) => resolve(ctx as never, next));
+```
+
+In development (`dev: true`), add `?site=<key>` to any URL to switch sites. The choice is kept in a cookie. That switching is ignored in production, however the request arrives.
+
+## Pages
+
+```astro
+---
+import { getEmDashCollection, getEmDashEntry, getEntryTerms } from "emdash";
+import { onSite, siteWhere, withSiteOverrides } from "@cherwell/emdash-multisite/astro";
+
+const site = Astro.locals.site;
+
+// A list: only this site's entries
+const { entries } = await getEmDashCollection("listing", { where: siteWhere(site, { category: "stay" }) });
+
+// One entry: 404 if it isn't on this site, then this site's wording
+const { entry } = await getEmDashEntry("listing", Astro.params.slug);
+if (!entry || !onSite(site, await getEntryTerms("listing", entry.data.id, "site"))) return Astro.rewrite("/404");
+const data = withSiteOverrides(site, entry.data, ["summary", "tip"]);
+---
+```
+
+### Sitemaps and robots per host
+
+```ts
+// src/pages/sitemap.xml.ts
+import { getEmDashCollection } from "emdash";
+import { siteUrl, siteWhere, sitemapXml } from "@cherwell/emdash-multisite/astro";
+
+export async function GET({ locals }) {
+	const site = locals.site;
+	const { entries } = await getEmDashCollection("listing", { where: siteWhere(site), limit: 5000 });
+	return new Response(sitemapXml(entries.map((e) => ({ loc: siteUrl(site, `/places/${e.data.slug}`), lastmod: e.data.updatedAt }))), {
+		headers: { "Content-Type": "application/xml" },
+	});
+}
+```
+
+```ts
+// src/pages/robots.txt.ts
+import { robotsTxt } from "@cherwell/emdash-multisite/astro";
+export const GET = ({ locals }) => new Response(robotsTxt(locals.site), { headers: { "Content-Type": "text/plain" } });
+```
+
+### Other helpers
+
+| Helper | What it does |
+|---|---|
+| `siteOrigin(site)` | The site's canonical origin. |
+| `siteUrl(site, path)` | Absolute URLs for that site. |
+| `cacheTags(site, ...tags)` | Route-cache tags that name the site. |
+| `alternates(sites, entrySiteKeys, path)` | `hreflang` links for an entry on several sites. |
+| `defineSites([...])` | Keep sites in code instead of the admin. Pass the result to `multisite({ sites })`. |
+
+## Languages
+
+EmDash stores translations as linked entries, one per language, and publishes each language on its own. Multisite makes languages per-site. Each site lists the languages it publishes in (the default first) and its own fallback order:
+
+| Site | Languages | Fallbacks |
+|---|---|---|
+| A Welsh site | `en-GB, cy` | `cy: en-GB` |
+| A European site | `en-GB, fr, de` | `de: fr` (then the default) |
+
+The languages must be among those in your EmDash `i18n` config. The middleware reads the language from the URL (`/cy/places/castell`) into `Astro.locals.locale`. The default language has no prefix unless the site asks for one.
+
+```astro
+---
+import { getEmDashEntry, getTranslations } from "emdash";
+import { alternatesFor, entryInLocale, localisedPath } from "@cherwell/emdash-multisite/astro";
+
+const { site, locale } = Astro.locals;
+const { entry, locale: shown, fellBack } = await entryInLocale((l) => getEmDashEntry("listing", Astro.params.slug, { locale: l }), site, locale);
+// fellBack: say "This page isn't in Welsh yet", and set <html lang={shown}>.
+---
+```
+
+Other helpers:
+
+| Helper | What it does |
+|---|---|
+| `localeChain(site, locale)` | The order languages are tried in. |
+| `localisedPath(site, locale, path)` | Links in a language. |
+| `alternatesFor(sites, siteKeys, translations, pathFor)` | hreflang links across every site and language an entry is in, one URL per language. |
+
+The **Translations** page checks one site's collection in the background and lists two kinds of problem:
+
+- **Missing:** entries with no translation in one of the site's languages.
+- **Older than the source:** translations last saved before the source changed, so they've drifted.
+
+MCP tools `translations_check` and `translations_status` give agents the same list.
+
+## Settings
+
+| Setting | Default | |
+|---|---|---|
+| Taxonomy | `site` | |
+| Shared collections | none | Comma-separated. |
+| Refuse to publish with no site | on | |
+| Per-site fields | none | JSON, e.g. `{"listing": ["summary", "tip"]}`. Requires a JSON field named `site_overrides` on those collections. |
+| Custom fields on sites | none | JSON array, e.g. `[{"key": "brandColour", "label": "Brand colour", "type": "text"}]`. Types: `text`, `longtext`, `number`, `date`, `select`, `multiselect`, `boolean`, `email`, `url`, `phone`. |
+| Webhook secret | none | |
+| Call budget | 28 | Host calls per background run. |
+| Audit retention | 365 days | |
+
+## Capabilities
+
+| Capability | Why |
+|---|---|
+| `schema:read`, `taxonomies:write` | Sites are taxonomy terms: the plugin creates them and ticks entries. |
+| `content:read`, `content:revisions:read`, `content:write` | The panel reads an entry (its draft, when there is one) and saves per-site wording as a draft change for an editor to publish. |
+| `hooks.content-policy:register` | Refuse to publish or schedule a shared entry that names no site. |
+| `network:request:unrestricted` | Webhooks to addresses you enter. |
+
+## API and MCP
+
+| Route | Who can call it | Does |
+|---|---|---|
+| `config` (public, cached a minute) | Anyone | Sites with their domains, languages and custom fields, for the site kit. Every custom field is public, so never put secrets in one. |
+| `sites/list` | Any signed-in user | Lists sites. |
+| `sites/create` | Admins | Creates a site. |
+| `entries/sites` | Any signed-in user | Reads an entry's sites (`collection`, `id`). |
+| `entries/sites/set` | Editors | Sets an entry's sites. |
+| `translations/check` | Editors | Starts a translation check (`site`, `collection`). |
+| `translations/status` | Editors | Reads the latest translation check. |
+
+**MCP tools:** `sites_list`, `entry_sites_get`, `entry_sites_set`, `translations_check` and `translations_status`. `entry_sites_set` is marked destructive.
+
+**Webhook events:** `multisite.site.created`, `.updated`, `.deleted`, `multisite.entry.sites_changed`.
+
+## Limits
+
+**What core does once for the whole install:** EmDash core has one site URL and one set of site settings, menus and SEO defaults. This plugin gives each site its own domains and values; for each site's menus or theme, read `site.fields` in your layout.
+
+**Uniqueness:** slugs are unique per collection, not per site. Two sites can't have different entries at the same slug.
+
+**Speed:** the scans run once a minute, each run as large as **Call budget** allows. At the default of 28 (a Cloudflare sandbox) the no-site scan checks about eight entries a minute, at most 40. Raise **Call budget** when running in-process.
+
+## Development
+
+In this monorepo:
+
+```sh
+pnpm --filter @cherwell/emdash-multisite validate
+pnpm --filter @cherwell/emdash-multisite typecheck
+pnpm --filter @cherwell/emdash-multisite test
+pnpm --filter @cherwell/emdash-multisite build
+```
+
+## Licence
+
+MIT © Cherwell Studio
+
+<!-- plugins/multisite/docs/reference.md -->
+
+# Multisite: reference
+
+Exact facts about `@cherwell/emdash-multisite` 1.0.0 (registry slug `multisite`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/multisite/README.md).
+
+## Package
+
+| Import | What it is |
+| --- | --- |
+| `@cherwell/emdash-multisite` | The plugin descriptor: pass it to `sandboxed` (or `plugins`) in `emdash()` in astro.config. |
+| `@cherwell/emdash-multisite/sandbox` | The plugin's runtime bundle (what the sandbox loads). |
+| `@cherwell/emdash-multisite/astro` | Site helpers for your Astro pages and middleware (see [Site helpers](#site-helpers)). |
+
+Requires EmDash `>=1.0.0`. Licence: MIT.
+
+## Capabilities
+
+What the plugin asks permission for when you install it, and why.
+
+| Capability | Why |
+| --- | --- |
+| `schema:read` | / taxonomies:write: sites are terms of a taxonomy; the plugin creates them and assigns entries. |
+| `content:read` | / content:revisions:read / content:write: the per-site wording panel reads the entry (its draft, when there is one) and saves overrides as a draft change for an editor to publish. |
+| `content:revisions:read` |  |
+| `content:write` |  |
+| `taxonomies:write` |  |
+| `hooks.content-policy:register` |  |
+| `network:request:unrestricted` |  |
+
+No fixed host allow-list (`allowedHosts` is empty).
+
+## Settings
+
+Set under **Admin ▸ Plugins ▸ Multisite ▸ Settings**. Keys are what the API and `ctx.kv` use.
+
+| Key | Type | Default | Label |
+| --- | --- | --- | --- |
+| `taxonomy` | string | `site` | Taxonomy that holds the sites |
+| `collections` | string |  | Collections shared between sites (comma-separated) |
+| `requireSite` | boolean | `true` | Refuse to publish a shared entry that names no site |
+| `overrideFields` | string |  | Fields an entry may word differently per site, as JSON, e.g. {"listing": ["summary", "tip"]} |
+| `siteFields` | string |  | Custom fields on each site (JSON; see the README) |
+| `webhookSecret` | secret |  | Webhook signing secret |
+| `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox) |
+| `auditDays` | number (30–3650) | `365` | Keep the audit trail for (days) |
+
+## Storage
+
+Plugin-owned collections (EmDash plugin storage), with their indexes.
+
+| Collection | Indexes | Unique |
+| --- | --- | --- |
+| `sites` | `name`, `createdAt` | `key` |
+| `audit` | `at`, `target`, `actor`, `target+at` |  |
+| `webhooks` | `createdAt` |  |
+| `deliveries` | `status`, `createdAt`, `status+nextAt` |  |
+
+## Admin pages
+
+| Path | Label | Group |
+| --- | --- | --- |
+| `/sites` | Sites | Multisite |
+| `/translations` | Translations | Multisite |
+| `/webhooks` | Webhooks | Multisite |
+| `/audit` | Audit trail | Multisite |
+
+Dashboard widgets: Sites (`sites`, third).
+
+## Hooks
+
+- `plugin:activate`
+- `cron`
+- `content:beforePublish`
+- `content:beforeSchedule`
+
+## Routes
+
+Served at `/_emdash/api/plugins/multisite/<route>`. Public routes need no EmDash session; the others need the permission shown.
+
+| Route | Methods | Access | Notes |
+| --- | --- | --- | --- |
+| `config` | GET | public | Cache-Control public, max-age=60, stale-while-revalidate=300 |
+| `sites/list` | POST | `content:read` |  |
+| `sites/create` | POST | `settings:manage` |  |
+| `entries/sites` | POST | `content:read` |  |
+| `entries/sites/set` | POST | `content:edit_any` |  |
+| `translations/status` | POST | `content:edit_any` |  |
+| `translations/check` | POST | `content:edit_any` |  |
+| `editor/sites` | POST | `content:edit_any` |  |
+| `admin` | POST | `taxonomies:manage` |  |
+
+## MCP tools
+
+Available to AI agents through EmDash's MCP server, with the same permissions as the route each calls.
+
+### `sites_list`
+
+List the sites served from this install, with keys, domains and locales.
+
+Route `sites/list`; needs `content:read`.
+
+No input.
+
+### `entry_sites_get`
+
+Say which sites an entry appears on.
+
+Route `entries/sites`; needs `content:read`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `collection` | string | yes | min length 1, max length 60 |
+| `id` | string | yes | min length 1, max length 80 |
+
+### `entry_sites_set`
+
+Set exactly which sites an entry appears on (by site key).
+
+Route `entries/sites/set`; needs `content:edit_any`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `collection` | string | yes | min length 1, max length 60 |
+| `id` | string | yes | min length 1, max length 80 |
+| `sites` | array | yes |  |
+
+### `translations_check`
+
+Start a check of one site's collection for missing or out-of-date translations; results build up in the background.
+
+Route `translations/check`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `site` | string | yes |  |
+| `collection` | string | yes |  |
+
+### `translations_status`
+
+Read the latest translation check: entries missing a translation in one of the site's languages, or with translations older than the source.
+
+Route `translations/status`; needs `content:edit_any`.
+
+No input.
+
+## Site helpers
+
+Type declarations of the site helpers, as published. Import them from the paths shown.
+
+### `@cherwell/emdash-multisite/astro`
+
+```ts
+//#region src/astro.d.ts
+/**
+ * Site side of Multisite: resolve the request host to a site, keep pages to
+ * that site's content, and give each host its own sitemap and robots.txt.
+ *
+ *   // src/middleware.ts
+ *   import { multisite } from "@cherwell/emdash-multisite/astro";
+ *   export const onRequest = multisite({ dev: import.meta.env.DEV });
+ *
+ *   // a page
+ *   const site = Astro.locals.site;
+ *   await getEmDashCollection("listing", { where: siteWhere(site) });
+ *
+ * Sites come from the plugin's admin (cached a minute per isolate), or pass
+ * `sites: defineSites([...])` to keep them in code.
+ */
+interface SiteDefinition {
+  key: string;
+  name: string;
+  /** Hostnames; the first is canonical. Include the port for local hosts. */
+  domains: string[];
+  /** Default language (first of `locales`). */
+  locale?: string | null;
+  /** Languages this site publishes in, default first. */
+  locales?: string[];
+  /** Per-language fallback order, e.g. { cy: ["en-GB"] }. */
+  fallbacks?: Record<string, string[]>;
+  /** Put the default language in URLs too. */
+  prefixDefault?: boolean;
+  /** Per-site values set in the admin (brand, analytics id, contact…). */
+  fields?: Record<string, unknown>;
+}
+interface Sites {
+  all: SiteDefinition[];
+  byHost: Map<string, SiteDefinition>;
+  byKey: Map<string, SiteDefinition>;
+}
+declare function defineSites(list: SiteDefinition[]): Sites;
+interface Handlers {
+  handlePublicPluginApiRoute?: (id: string, method: string, path: string, req: Request) => Promise<{
+    data?: unknown;
+  }>;
+}
+/** Sites from the plugin's public config route, cached per isolate. */
+declare function loadSites(locals: {
+  emdash?: Handlers;
+}, origin: string, pluginId?: string): Promise<Sites | null>;
+/** For tests and admin changes that must show at once. */
+declare function clearSiteCache(): void;
+interface ResolveOptions {
+  /** Local development: allow `?site=key` and a cookie to pick a site on any host. Never in production. */
+  dev?: boolean;
+  /** Site to use on an unknown host in development. */
+  fallbackKey?: string;
+  cookieName?: string;
+}
+declare function resolveSite(sites: Sites, url: URL, cookie: string | null | undefined, opts?: ResolveOptions): {
+  site: SiteDefinition | null;
+  remember?: string;
+};
+type Next = () => Promise<Response>;
+interface MiddlewareContext {
+  url: URL;
+  request: Request;
+  locals: Record<string, unknown> & {
+    emdash?: Handlers;
+  };
+  cookies: {
+    get(name: string): {
+      value: string;
+    } | undefined;
+    set(name: string, value: string, opts: Record<string, unknown>): void;
+  };
+}
+interface MultisiteOptions extends ResolveOptions {
+  /** Keep sites in code instead of the admin. */
+  sites?: Sites;
+  /** Redirect other domains of a site to its canonical (first) domain. Default true outside dev. */
+  canonicalRedirect?: boolean;
+  pluginId?: string;
+}
+/**
+ * Astro middleware: sets `locals.site`, sends secondary domains to the
+ * canonical one, leaves EmDash's own routes alone, and answers 404 on a host
+ * that belongs to no site (production only).
+ */
+declare function multisite(opts?: MultisiteOptions): (context: MiddlewareContext, next: Next) => Promise<Response>;
+/** `where` for getEmDashCollection, keeping a page to the current site. */
+declare function siteWhere(site: SiteDefinition, extra?: Record<string, unknown>, taxonomy?: string): Record<string, unknown>;
+/** True when an entry's site terms include this site. */
+declare function onSite(site: SiteDefinition, terms: Array<{
+  slug: string;
+}>): boolean;
+/**
+ * The entry's data with this site's overrides on top, for the allowed
+ * fields only, so an override can never change id, slug, status or SEO.
+ */
+declare function withSiteOverrides<T extends Record<string, unknown>>(site: SiteDefinition, data: T, allowed: string[]): T;
+/** Canonical origin for a site. Local hosts get http. */
+declare function siteOrigin(site: SiteDefinition): string;
+declare const siteUrl: (site: SiteDefinition, path: string) => string;
+/** Cache tags that name the site, so purging one site's pages never touches another's. */
+declare const cacheTags: (site: SiteDefinition, ...tags: string[]) => string[];
+/** `<link rel="alternate" hreflang>` entries for an entry that appears on several sites with different locales. */
+declare function alternates(sites: Sites, entrySiteKeys: string[], path: string): {
+  hreflang: string;
+  href: string;
+}[];
+/** XML for a list of absolute URLs on one site. */
+declare function sitemapXml(urls: Array<{
+  loc: string;
+  lastmod?: string | Date | null;
+}>): string;
+/** robots.txt for one site: its own sitemap, and anything extra you pass. */
+declare function robotsTxt(site: SiteDefinition, opts?: {
+  disallow?: string[];
+  extra?: string;
+}): string;
+declare const defaultLocale: (site: SiteDefinition) => string;
+/**
+ * The language a path is in, and the path without its language prefix.
+ * `/cy/places/x` → { locale: "cy", rest: "/places/x" }; an unprefixed path is
+ * the site's default language.
+ */
+declare function localeFromPath(site: SiteDefinition, pathname: string): {
+  locale: string | null;
+  rest: string;
+  prefixed: boolean;
+};
+/** A path in a language: prefixed unless it's the default language and the site doesn't prefix it. */
+declare function localisedPath(site: SiteDefinition, locale: string | null, path: string): string;
+/** The order to try languages in: the requested one, its fallbacks, then the site's default. */
+declare function localeChain(site: SiteDefinition, locale: string | null): string[];
+/**
+ * Fetch an entry in the best language this site has for it. Pass EmDash's
+ * getEmDashEntry (or any fetcher taking a locale). `fellBack` tells the page
+ * to say "This page isn't available in Welsh yet" and to set the right `lang`.
+ *
+ *   import { getEmDashEntry } from "emdash";
+ *   const r = await entryInLocale((loc) => getEmDashEntry("listing", slug, { locale: loc }), site, Astro.locals.locale);
+ */
+declare function entryInLocale<E>(fetch: (locale: string) => Promise<{
+  entry: E | null;
+}>, site: SiteDefinition, locale: string | null): Promise<{
+  entry: E | null;
+  locale: string | null;
+  fellBack: boolean;
+}>;
+/**
+ * hreflang links for an entry across every site it's on and every language
+ * each site has it in. `translations` comes from EmDash's getTranslations
+ * (each with locale and slug); `pathFor` builds the path for a slug.
+ */
+declare function alternatesFor(sites: Sites, entrySiteKeys: string[], translations: Array<{
+  locale: string | null;
+  slug: string | null;
+}>, pathFor: (slug: string) => string): {
+  hreflang: string;
+  href: string;
+}[];
+//#endregion
+export { MultisiteOptions, ResolveOptions, SiteDefinition, Sites, alternates, alternatesFor, cacheTags, clearSiteCache, defaultLocale, defineSites, entryInLocale, loadSites, localeChain, localeFromPath, localisedPath, multisite, onSite, resolveSite, robotsTxt, siteOrigin, siteUrl, siteWhere, sitemapXml, withSiteOverrides };
+```
+
+---
+
+<!-- plugins/newsletter/README.md -->
+
+# Newsletter for EmDash
+
+
+**Double opt-in signups, a preference centre and batched campaigns, stored in your own EmDash site.**
+
+A consent-first newsletter that runs inside your EmDash site. People sign up on your pages, confirm by email, and choose their topics in a preference centre. You write campaigns in the admin, send yourself a test, then send now or schedule. Sending runs in the background in small batches, within Cloudflare's sandbox limits. Nobody gets an email twice, and failed sends are retried.
+
+- **Double opt-in, with evidence.** Each signup stores the consent wording shown, when they agreed, the page they signed up on and a shortened network address (never the full IP). Unconfirmed signups are deleted after 14 days by default.
+- **Nothing to learn from the form.** The signup form gives the same answer for new and known addresses. It's rate-limited, has a honeypot field and can use Cloudflare Turnstile.
+- **Links that scanners can't trigger.** Confirmation and preference links open pages on your site that post back. Mail-security scanners that follow links can't confirm or unsubscribe anyone. Confirmation tokens are stored hashed and expire after 7 days.
+- **Preference centre.** Subscribers choose topics, all emails or digests only, pause for a while, or unsubscribe. The link is signed and needs no password.
+- **Campaigns.** Write in light Markdown: headings, lists, links, bold. Each email goes out with text and HTML versions. Send to everyone or to chosen topics; schedule, pause, resume or cancel. Sending needs your sender name and postal address, which go in every footer.
+- **Digests.** Entries published in the collections you choose are collected for the next digest. One click turns them into a draft.
+- **Bounces and complaints.** Your email provider posts them to a webhook. Hard bounces and complaints suppress the address at once, soft bounces after a limit you set.
+- **Suppression and privacy.** Unsubscribed, bounced and erased addresses go on a suppression list kept as one-way hashes. Campaigns and imports skip them. Someone who unsubscribed can come back by signing up and confirming again; bounced, complained and erased addresses can't. Download what's held about someone, or erase them, from **Data requests**.
+- **For teams and tools:**
+  - a JSON API
+  - MCP tools for drafting, scheduling and reporting
+  - signed webhooks
+  - CSV import (needs a consent date for every row) and export
+  - custom fields on subscribers
+  - an audit trail
+
+## Documentation
+
+- [Overview](docs/overview.md): what it does and who it's for.
+- [Installation](docs/install.md): the minimal setup and a check that it works.
+- [FAQ](docs/faq.md): consent evidence, bounces, sending limits, imports.
+- [Reference](docs/reference.md): every setting, route, MCP tool and storage collection, generated from the build.
+- [llms.txt](llms.txt): the same facts in one file for AI agents.
+
+## Install
+
+From the EmDash registry: **Admin ▸ Plugins ▸ Browse**, search for *Newsletter*, and approve its capabilities. You also need an email transport plugin (Resend, SMTP or Cloudflare Email).
+
+From npm (your site needs the package for the helpers either way):
+
+```sh
+npm install @cherwell/emdash-newsletter
+```
+
+```ts
+// astro.config.mjs
+import newsletter from "@cherwell/emdash-newsletter";
+emdash({ sandboxed: [newsletter] }); // or plugins: [newsletter]
+```
+
+Then fill in **Sender name** and **Postal address** in the plugin's settings. Campaigns won't send without them.
+
+## Site pages
+
+The plugin needs three pages on your site. The helper calls the plugin in-process.
+
+```ts
+// src/pages/newsletter/subscribe.ts: your signup forms post here
+import { newsletter } from "@cherwell/emdash-newsletter/astro";
+export const POST = (ctx) => newsletter(ctx).subscribeFromForm();
+```
+
+```html
+<form method="post" action="/newsletter/subscribe">
+  <input type="email" name="email" required>
+  <label><input type="checkbox" name="topics" value="events"> Events</label>
+  <input type="text" name="website" hidden tabindex="-1" autocomplete="off"> <!-- honeypot -->
+  <p>Send me the newsletter. I can unsubscribe at any time.</p> <!-- match the Consent wording setting -->
+  <button>Subscribe</button>
+</form>
+```
+
+```astro
+---
+// src/pages/newsletter/confirm.astro: the emailed link opens this; the button confirms
+import { newsletter } from "@cherwell/emdash-newsletter/astro";
+const result = Astro.request.method === "POST" ? await newsletter(Astro).confirmFromForm() : null;
+---
+{result?.ok ? <p>You're subscribed. <a href={result.manage}>Choose your topics</a></p> : (
+  <form method="post"><input type="hidden" name="s" value={Astro.url.searchParams.get("s")}>
+  <input type="hidden" name="t" value={Astro.url.searchParams.get("t")}><button>Confirm my subscription</button></form>
+)}
+```
+
+```astro
+---
+// src/pages/newsletter/manage.astro: the preference centre
+import { newsletter } from "@cherwell/emdash-newsletter/astro";
+const nl = newsletter(Astro);
+if (Astro.request.method === "POST") await nl.updateFromForm();
+const prefs = await nl.preferences();
+---
+```
+
+The preference form posts `s` and `k` (from the link), `topics` (checkboxes, plus a hidden `topicsShown` so clearing every box counts), `frequency` (`all` or `digest`), `pauseDays`, and `unsubscribe`.
+
+Set the paths in settings if yours differ (**Confirm page**, **Preference centre page**); emailed links use them. After signing up, `subscribeFromForm()` redirects to the form's `next` field, else the `thanks` option of `newsletter(ctx, { thanks })`, else `/newsletter/thanks`. The **Thanks page** setting (`thanksPath`) is not read yet.
+
+## Bounces
+
+Point your provider's webhook (or a small adapter) at `POST /_emdash/api/plugins/newsletter/bounce` with the header `X-Bounce-Secret: <your Bounce webhook secret>` and the body `{ "email": "…", "type": "bounce" | "soft_bounce" | "complaint" }`.
+
+## Several sites
+
+Signups remember the site address they came from, and their emails link back there, as long as that address is in **Other site addresses**. Anything else falls back to the site URL.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| Sender name, Postal address | — | Shown in every email; required to send. |
+| Reply-to | — | Where replies go. |
+| Topics | — | Comma-separated topics people can choose. |
+| Consent wording | "Send me the newsletter…" | Stored with each signup as evidence. Match what your form shows. |
+| Most emails per minute | 20 | Batch size. In a Cloudflare sandbox the call budget caps it further. |
+| Soft bounces before suppression | 3 | |
+| Delete unconfirmed signups after | 14 days | |
+| Digest collections | — | Collections whose new entries feed the digest. |
+| Bounce secret | — | Checked against the `X-Bounce-Secret` header. See Bounces. |
+| Turnstile secret | — | When set, signups need a valid `cf-turnstile-response` from your form's Turnstile widget. |
+| Webhook secret | — | Signs outgoing webhooks (`X-Webhook-Signature`). |
+| Custom fields | — | JSON array of `{ "key", "label", "type" }` (types: `text`, `longtext`, `number`, `date`, `select`, `multiselect`, `boolean`, `email`, `url`, `phone`; optional `options`, `required`, `personal`, `help`). Signups pass values as `custom`. |
+| Call budget | 28 | Host calls per background run. Raise it when running in-process. |
+| Audit trail | 365 days | |
+
+## API and MCP
+
+Routes live under `/_emdash/api/plugins/newsletter/`. Signed-in editors can call `campaigns/list`, `campaigns/get`, `campaigns/draft`, `campaigns/update`, `campaigns/digest`, `campaigns/state` and `subscribers/stats`. Administrators also get `campaigns/send`, `privacy/export` and `privacy/erase`. Every response is `{ ok: true, … }` or `{ ok: false, error: "CODE" }`.
+
+MCP tools: `newsletter_campaigns_list`, `newsletter_campaign_get`, `newsletter_campaign_draft`, `newsletter_campaign_update`, `newsletter_digest_draft`, `newsletter_campaign_send` (destructive), `newsletter_campaign_state` (destructive), `newsletter_subscriber_stats`.
+
+Webhook events: `newsletter.subscriber.confirmed`, `.unsubscribed`, `.updated`, `.suppressed`, `newsletter.campaign.started`, `.sent`.
+
+## Limits
+
+- EmDash's email API doesn't allow custom headers, so emails can't carry a one-click `List-Unsubscribe` header yet. Every email has an unsubscribe link in its footer instead.
+- Subscriber CSV export covers up to 2,000 confirmed subscribers per download.
+
+## Development
+
+In this monorepo:
+
+```sh
+pnpm --filter @cherwell/emdash-newsletter validate
+pnpm --filter @cherwell/emdash-newsletter typecheck
+pnpm --filter @cherwell/emdash-newsletter test
+pnpm --filter @cherwell/emdash-newsletter build
+pnpm docs   # at the repo root: regenerates docs/reference.md and llms.txt
+```
+
+## Licence
+
+MIT © Cherwell Studio
+
+<!-- plugins/newsletter/docs/reference.md -->
+
+# Newsletter: reference
+
+Exact facts about `@cherwell/emdash-newsletter` 1.0.0 (registry slug `newsletter`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/newsletter/README.md).
+
+## Package
+
+| Import | What it is |
+| --- | --- |
+| `@cherwell/emdash-newsletter` | The plugin descriptor: pass it to `sandboxed` (or `plugins`) in `emdash()` in astro.config. |
+| `@cherwell/emdash-newsletter/sandbox` | The plugin's runtime bundle (what the sandbox loads). |
+| `@cherwell/emdash-newsletter/astro` | Site helpers for your Astro pages and middleware (see [Site helpers](#site-helpers)). |
+
+Requires EmDash `>=1.0.0`. Licence: MIT.
+
+## Capabilities
+
+What the plugin asks permission for when you install it, and why.
+
+| Capability | Why |
+| --- | --- |
+| `email:send` | sends confirmations and campaigns through the site's email transport plugin. |
+| `content:read` | collects newly published entries for digests and their public addresses. |
+| `network:request:unrestricted` | delivers webhooks to addresses the site owner enters. |
+
+No fixed host allow-list (`allowedHosts` is empty).
+
+## Settings
+
+Set under **Admin ▸ Plugins ▸ Newsletter ▸ Settings**. Keys are what the API and `ctx.kv` use.
+
+| Key | Type | Default | Label |
+| --- | --- | --- | --- |
+| `senderName` | string |  | Sender name (shown in every email; required to send) |
+| `postalAddress` | string |  | Postal address (the law requires it in marketing email) |
+| `replyTo` | email |  | Reply-to address |
+| `topics` | string |  | Topics people can choose (comma-separated) |
+| `consentWording` | string | `Send me the newsletter. I can unsubscribe at any time.` | Consent wording shown beside the form (stored with each signup) |
+| `publicOrigins` | string |  | Other site addresses signups may come from (comma-separated, for multisite) |
+| `confirmPath` | string | `/newsletter/confirm` | Site page that confirms a signup |
+| `managePath` | string | `/newsletter/manage` | Site page for the preference centre |
+| `thanksPath` | string | `/newsletter/thanks` | Site page shown after signing up |
+| `batchSize` | number (1–500) | `20` | Most emails per minute |
+| `softBounceLimit` | number (1–20) | `3` | Soft bounces before an address is suppressed |
+| `pendingDays` | number (1–90) | `14` | Delete unconfirmed signups after (days) |
+| `digestCollections` | string |  | Collections collected for digests (comma-separated) |
+| `bounceSecret` | secret |  | Bounce webhook secret (sent as X-Bounce-Secret) |
+| `turnstileSecret` | secret |  | Cloudflare Turnstile secret key (optional) |
+| `webhookSecret` | secret |  | Webhook signing secret |
+| `subscriberFields` | string |  | Custom fields on subscribers (JSON; see the README) |
+| `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process) |
+| `auditDays` | number (30–3650) | `365` | Keep the audit trail for (days) |
+
+## Storage
+
+Plugin-owned collections (EmDash plugin storage), with their indexes.
+
+| Collection | Indexes | Unique |
+| --- | --- | --- |
+| `subscribers` | `status`, `createdAt`, `status+createdAt` |  |
+| `campaigns` | `status`, `createdAt`, `sendAt`, `startedAt`, `status+sendAt`, `status+startedAt` |  |
+| `sends` | `campaignId`, `subscriberId`, `status`, `campaignId+status` |  |
+| `suppressions` | `reason`, `at` |  |
+| `audit` | `at`, `target`, `actor`, `target+at` |  |
+| `webhooks` | `createdAt` |  |
+| `deliveries` | `status`, `createdAt`, `status+nextAt` |  |
+
+## Admin pages
+
+| Path | Label | Group |
+| --- | --- | --- |
+| `/campaigns` | Campaigns | Newsletter |
+| `/subscribers` | Subscribers | Newsletter |
+| `/digest` | Digest | Newsletter |
+| `/privacy` | Data requests | Newsletter |
+| `/webhooks` | Webhooks | Newsletter |
+| `/audit` | Audit trail | Newsletter |
+
+Dashboard widgets: Newsletter (`subscribers`, third).
+
+## Hooks
+
+- `plugin:activate`
+- `cron`
+- `content:afterPublish`
+
+## Routes
+
+Served at `/_emdash/api/plugins/newsletter/<route>`. Public routes need no EmDash session; the others need the permission shown.
+
+| Route | Methods | Access | Notes |
+| --- | --- | --- | --- |
+| `subscribe` | POST | public |  |
+| `confirm` | POST | public |  |
+| `preferences` | GET, POST | public |  |
+| `bounce` | POST | public (needs `x-bounce-secret`) | json body |
+| `config` | GET | public | Cache-Control public, max-age=300 |
+| `export` | GET | public | raw response |
+| `privacy/download` | GET | public | raw response |
+| `campaigns/list` | POST | `content:edit_any` |  |
+| `campaigns/get` | POST | `content:edit_any` |  |
+| `campaigns/draft` | POST | `content:edit_any` |  |
+| `campaigns/update` | POST | `content:edit_any` |  |
+| `campaigns/digest` | GET, POST | `content:edit_any` |  |
+| `campaigns/send` | POST | `settings:manage` |  |
+| `campaigns/state` | POST | `content:edit_any` |  |
+| `subscribers/stats` | POST | `content:edit_any` |  |
+| `privacy/export` | POST | `users:manage` |  |
+| `privacy/erase` | POST | `users:manage` |  |
+| `admin` | POST | `content:edit_any` |  |
+
+## MCP tools
+
+Available to AI agents through EmDash's MCP server, with the same permissions as the route each calls.
+
+### `newsletter_campaigns_list`
+
+List newsletter campaigns, newest first, with send progress. Filter by status; pass the cursor to page.
+
+Route `campaigns/list`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `status` | "draft" \| "scheduled" \| "sending" \| "paused" \| "sent" \| "cancelled" |  |  |
+| `cursor` | string |  | max length 500 |
+| `limit` | integer |  | ≥ 1, ≤ 100 |
+
+### `newsletter_campaign_get`
+
+Read one campaign, including its body.
+
+Route `campaigns/get`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string | yes | max length 80 |
+
+### `newsletter_campaign_draft`
+
+Save a draft campaign (subject, light-Markdown body, optional topics). Nothing is sent.
+
+Route `campaigns/draft`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `subject` | string | yes | min length 1, max length 200 |
+| `body` | string | yes | min length 1, max length 100000 |
+| `topics` | array |  |  |
+| `sendAt` | string \| "" |  |  |
+
+### `newsletter_campaign_update`
+
+Change a draft campaign's subject, body or topics.
+
+Route `campaigns/update`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string | yes | max length 80 |
+| `changes` | object | yes |  |
+
+### `newsletter_digest_draft`
+
+Draft a digest campaign from entries published since the last digest.
+
+Route `campaigns/digest`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `subject` | string |  | max length 200 |
+
+### `newsletter_campaign_send`
+
+Send a draft campaign to subscribers now, or schedule it with sendAt (ISO time). Administrators only.
+
+Route `campaigns/send`; needs `settings:manage`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string | yes | max length 80 |
+| `sendAt` | string \| null |  |  |
+
+### `newsletter_campaign_state`
+
+Pause, resume (to: sending), cancel, or return a scheduled campaign to draft.
+
+Route `campaigns/state`; needs `content:edit_any`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string | yes | max length 80 |
+| `to` | "paused" \| "sending" \| "cancelled" \| "draft" | yes |  |
+
+### `newsletter_subscriber_stats`
+
+Count subscribers by status.
+
+Route `subscribers/stats`; needs `content:edit_any`.
+
+No input.
+
+## Site helpers
+
+Type declarations of the site helpers, as published. Import them from the paths shown.
+
+### `@cherwell/emdash-newsletter/astro`
+
+```ts
+//#region src/astro.d.ts
+/**
+ * Site side of the Newsletter: three small pages call these helpers.
+ *
+ *   // src/pages/newsletter/subscribe.ts (the signup form posts here)
+ *   import { newsletter } from "@cherwell/emdash-newsletter/astro";
+ *   export const POST = (ctx) => newsletter(ctx).subscribeFromForm();
+ *
+ *   // src/pages/newsletter/confirm.astro: GET shows a "Confirm" button (so
+ *   // mail scanners that follow links confirm nobody); the button POSTs back.
+ *   const nl = newsletter(Astro);
+ *   const result = Astro.request.method === "POST" ? await nl.confirmFromForm() : null;
+ *
+ *   // src/pages/newsletter/manage.astro: the preference centre.
+ *   const prefs = await nl.preferences();             // from ?s=&k=
+ *   if (Astro.request.method === "POST") await nl.updateFromForm();
+ *
+ * Calls run in-process through EmDash, so they don't leave the Worker.
+ */
+type Call = (id: string, method: string, path: string, req: Request) => Promise<{
+  data?: unknown;
+} | unknown>;
+interface PageContext {
+  request: Request;
+  url: URL;
+  locals: Record<string, unknown> & {
+    emdash?: {
+      handlePublicPluginApiRoute?: Call;
+    };
+  };
+  redirect?: (to: string, status?: number) => Response;
+}
+interface NewsletterOptions {
+  /** Plugin id, if installed under another one. */
+  pluginId?: string;
+  /** Where the signup form goes afterwards (default: the plugin's "thanks" page setting is used by the form's `next` field, else this). */
+  thanks?: string;
+}
+interface Preferences {
+  email: string;
+  status: "pending" | "confirmed" | "unsubscribed" | "paused";
+  topics: string[];
+  frequency: "all" | "digest";
+  pausedUntil: string | null;
+  available: string[];
+}
+type Result<T> = ({
+  ok: true;
+} & T) | {
+  ok: false;
+  error: string;
+  fields?: Record<string, string>;
+};
+declare function newsletter(ctx: PageContext, opts?: NewsletterOptions): {
+  /** Sign someone up. Always resolves the same way for new and known addresses. */subscribe(input: {
+    email: string;
+    name?: string;
+    topics?: string[];
+    source?: string;
+    turnstileToken?: string;
+    website?: string;
+    custom?: Record<string, unknown>;
+  }): Promise<Result<Record<string, never>>>; /** POST handler for a plain HTML signup form (fields: email, name, topics[], website honeypot, cf-turnstile-response, next). */
+  subscribeFromForm(): Promise<Response>; /** The confirm page's POST: reads s and t from the form (or the query). */
+  confirmFromForm(): Promise<Result<{
+    manage: string;
+  }>>; /** The preference centre's current state, from the manage link's s and k. */
+  preferences(): Promise<Result<Preferences>>; /** The preference centre's POST: topics[], frequency, pauseDays, unsubscribe. */
+  updateFromForm(): Promise<Result<{
+    status: string;
+  }>>; /** Topics and consent wording for rendering the signup form. */
+  config(): Promise<Result<{
+    topics: string[];
+    consentWording: string;
+    turnstile: boolean;
+  }>>;
+};
+//#endregion
+export { NewsletterOptions, Preferences, newsletter };
+```
+
+---
+
+<!-- plugins/shortlinks/README.md -->
+
+# Short Links for EmDash
+
+
+**Short, trackable links and QR codes for print, social and email, served from your own site.**
+
+Short, trackable links and QR codes for print, social and email. Each link points at a web address or at an entry on your site, and follows the entry if its address changes. Reports show clicks, QR scans, countries and referrers per day. No cookies, no IP addresses kept, bots counted separately.
+
+- **Links and codes.** Random codes leave out lookalike characters (no 0/o or 1/l/i), or you choose your own. Links can carry UTM tags and expire on a set date. Disable a link without losing its numbers.
+- **QR codes.** A PNG for every link, made on your own site with no outside service. Scans are counted separately from clicks.
+- **Reports.** Clicks per day with a 30-day chart, plus top countries and referrers. People are counted once a minute per address. Bots, link previews and prefetches don't count as clicks.
+- **Safe redirects.** The link's own UTM tags always win, so a visitor can't rewrite a campaign. Only allow-listed visitor parameters pass through (`ref`, `gclid`, `fbclid` and others), so links can't be used to send parameters to partner sites.
+- **Multisite.** With the Multisite plugin, codes can belong to one site (`visit` on one site, `visit` on another) or be shared by every site. Each site can have its own short domain.
+- **For teams and tools:**
+  - a JSON API with cursor paging
+  - MCP tools for AI agents
+  - signed webhooks
+  - CSV import (in the background) and export
+  - custom fields on links
+  - an audit trail of every change
+
+## Documentation
+
+- [Overview](docs/overview.md): what it does and who it is for
+- [Installation](docs/install.md): add the plugin, wire the site route, check it works
+- [FAQ](docs/faq.md): privacy, QR codes, bots, importing, multisite
+- [Reference](docs/reference.md): generated list of settings, routes, MCP tools and storage
+- [llms.txt](llms.txt): a summary for AI agents
+
+## Install
+
+From the EmDash registry: **Admin ▸ Plugins ▸ Browse**, search for *Short Links*, and approve its capabilities.
+
+From npm, for the site route:
+
+```sh
+npm install @cherwell/emdash-shortlinks
+```
+
+```ts
+// astro.config.mjs: only if you install the plugin from npm rather than the registry
+import shortlinks from "@cherwell/emdash-shortlinks";
+emdash({ plugins: [shortlinks] }); // or sandboxed: [shortlinks] on Workers Paid
+```
+
+The site needs the npm package for the route below even when the plugin comes from the registry.
+
+Then add the route that serves links. EmDash doesn't let a plugin redirect to another site, so your site does the redirect:
+
+```ts
+// src/pages/s/[code].ts
+import { shortlinkRoute } from "@cherwell/emdash-shortlinks/astro";
+
+export const { GET, HEAD } = shortlinkRoute({ key: import.meta.env.SHORTLINKS_KEY });
+```
+
+Set `SHORTLINKS_KEY` to a long random value. Then enter the same value as the plugin's **Server key** setting. Without it, the plugin answers nothing, so nobody can inflate your numbers by calling it directly.
+
+With the Multisite plugin, scope codes by site:
+
+```ts
+export const { GET, HEAD } = shortlinkRoute({
+	key: import.meta.env.SHORTLINKS_KEY,
+	scope: (ctx) => ctx.locals.site?.key,
+});
+```
+
+`shortlinkRoute` also takes `fallback` (where to go if the plugin can't be reached, default `/`) and `pluginId` (default `shortlinks`). Every answer is a `302` with `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow` and an `X-Shortlink` header of `active`, `inactive` or `missing`.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| Path | `/s/` | The path your site serves links on. It must match where you put the route. |
+| Fallback | `/` | Where a missing, disabled or expired link goes. |
+| Visitor parameters | `ref,gclid,fbclid,msclkid,utm_content,utm_term` | Query parameters passed through to the destination. |
+| Public address | the site address | The origin used in QR codes and copy links, for example a short domain. |
+| Per-site addresses | none | JSON, for example `{"north": "https://exm.pl"}`. |
+| Server key | none | The site route's key. Required. |
+| Webhook signing secret | none | Signs webhook requests. |
+| Keep statistics | 24 months | Older monthly statistics are deleted. |
+| Keep audit trail | 365 days | |
+| Host calls per background run | 28 | The call budget for cron runs (imports, webhook deliveries). 28 suits a Cloudflare sandbox; raise it when running in-process. |
+| Custom fields | none | JSON field definitions. See below. |
+
+### Custom fields
+
+Add your own fields to links (shown in the admin, validated, and exported):
+
+```json
+[
+  { "key": "costCentre", "label": "Cost centre", "type": "select", "options": ["Marketing", "Events"] },
+  { "key": "printRun", "label": "Print run", "type": "number" }
+]
+```
+
+Types: `text`, `longtext`, `number`, `date`, `select`, `multiselect`, `boolean`, `email`, `url`, `phone`. Add `"required": true` to make a field mandatory.
+
+## Capabilities
+
+| Capability | Why |
+|---|---|
+| `content:read` | To resolve links that point at an entry, so they follow it when its address changes. |
+| `network:request:unrestricted` | To deliver webhooks to addresses you enter. |
+
+## API
+
+Private routes are under `/_emdash/api/plugins/shortlinks/` and need an editor's session or an API token. Every response is `{ ok: true, … }` or `{ ok: false, error: CODE, fields? }`.
+
+| Route | Input | Returns |
+|---|---|---|
+| `links/list` | `campaign?`, `status?`, `scope?`, `cursor?`, `limit?` (≤ 100) | `links`, `cursor` |
+| `links/get` | `code`, `scope?`, `days?` (≤ 366) | `link`, `report` (daily series, total, QR, bots, countries, referrers) |
+| `links/create` | `target`, `code?`, `scope?`, `title?`, `campaign?`, `utmSource?`, `utmMedium?`, `utmCampaign?`, `expiresOn?`, `custom?` | `link` |
+| `links/update` | `code`, `scope?`, `changes` (any create field except code and scope, plus `status`) | `link` |
+| `links/delete` | `code`, `scope?` | — |
+
+Error codes:
+
+- `INVALID_INPUT` (with `fields`)
+- `TARGET_INVALID`
+- `ENTRY_NOT_FOUND`
+- `CODE_INVALID`
+- `CODE_TAKEN`
+- `CODE_EXHAUSTED`
+- `NOT_FOUND`
+- `FORBIDDEN`
+- `INTERNAL`
+
+### MCP tools
+
+Turn them on in **Admin ▸ Plugins ▸ Short Links ▸ MCP**.
+
+- **Read:** `shortlinks_list`, `shortlink_get`
+- **Marked destructive** (an agent must confirm, because they change what visitors see): `shortlink_create`, `shortlink_update`, `shortlink_delete`
+
+## Webhooks
+
+Add endpoints on the **Webhooks** page. The events are `shortlink.created`, `shortlink.updated` and `shortlink.deleted`. Use `shortlink.*` or `*` to subscribe to several.
+
+Each delivery is a JSON `POST`:
+
+```json
+{ "id": "whd_…", "event": "shortlink.created", "createdAt": "2026-12-01T09:00:00.000Z",
+  "data": { "code": "spring", "path": "/s/spring", "target": "https://…", "status": "active", … } }
+```
+
+**Headers:**
+
+- `X-Webhook-Event`
+- `X-Webhook-Id`, which stays the same across retries, so you can deduplicate on it
+- `X-Webhook-Signature: t=<unix>,v1=<hex>`
+
+**To verify a delivery,** compute HMAC-SHA256 of `"<t>.<raw body>"` using your signing secret, compare it with `v1`, and reject requests where `t` is more than five minutes old.
+
+**Retries:** failed deliveries are retried after 1, 5 and 30 minutes, then 2, 6, 12 and 24 hours, before they're marked failed. Retry them from the **Webhooks** page.
+
+## Limits
+
+- **Work runs in batches.** In a sandbox each request may make about 30 calls to EmDash, so each request and background run stops at a budget (28 calls by default). Imports run in the background, a few rows a minute, and you can push them along from the **Import and export** page. Exports stop at 2,000 links per download.
+- **Approximate counting.** Counts are approximate under very heavy, simultaneous traffic to a single link: a repeat within a minute from the same address isn't counted. Totals are exact otherwise.
+- **No visitor data.** Countries come from Cloudflare's own header; referrers are recorded as hostnames only.
+
+## Privacy
+
+The plugin stores no personal data about visitors: no IP addresses, cookies or full referrer URLs. To drop repeat clicks, a truncated SHA-256 hash of the IP address becomes part of a one-minute rate-limit key in plugin KV. The daily cron deletes stale keys. Links record the EmDash user id of whoever made them, never their email.
+
+## Upgrading
+
+1.0 is the first release. Future changes to stored data migrate automatically when the plugin is activated or updated.
+
+## Development
+
+In this monorepo:
+
+```sh
+pnpm --filter @cherwell/emdash-shortlinks validate
+pnpm --filter @cherwell/emdash-shortlinks typecheck
+pnpm --filter @cherwell/emdash-shortlinks test
+pnpm --filter @cherwell/emdash-shortlinks build
+```
+
+## Licence
+
+MIT © Cherwell Studio
+
+<!-- plugins/shortlinks/docs/reference.md -->
+
+# Short Links: reference
+
+Exact facts about `@cherwell/emdash-shortlinks` 1.0.0 (registry slug `shortlinks`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/shortlinks/README.md).
+
+## Package
+
+| Import | What it is |
+| --- | --- |
+| `@cherwell/emdash-shortlinks` | The plugin descriptor: pass it to `sandboxed` (or `plugins`) in `emdash()` in astro.config. |
+| `@cherwell/emdash-shortlinks/sandbox` | The plugin's runtime bundle (what the sandbox loads). |
+| `@cherwell/emdash-shortlinks/astro` | Site helpers for your Astro pages and middleware (see [Site helpers](#site-helpers)). |
+
+Requires EmDash `>=1.0.0`. Licence: MIT.
+
+## Capabilities
+
+What the plugin asks permission for when you install it, and why.
+
+| Capability | Why |
+| --- | --- |
+| `content:read` | resolves links that point at an entry, so they follow it when its address changes. |
+| `network:request:unrestricted` | delivers webhooks to addresses the site owner enters. |
+
+No fixed host allow-list (`allowedHosts` is empty).
+
+## Settings
+
+Set under **Admin ▸ Plugins ▸ Short Links ▸ Settings**. Keys are what the API and `ctx.kv` use.
+
+| Key | Type | Default | Label |
+| --- | --- | --- | --- |
+| `prefix` | string | `/s/` | Path the site serves short links on |
+| `fallback` | string | `/` | Where a missing, disabled or expired link goes |
+| `passParams` | string | `ref,gclid,fbclid,msclkid,utm_content,utm_term` | Visitor query parameters passed through (comma-separated) |
+| `publicOrigin` | url |  | Public address for short links, if not the site's (e.g. a short domain) |
+| `scopeOrigins` | string |  | Per-site addresses as JSON, e.g. {"south": "https://sth.example"} |
+| `serverKey` | secret |  | Server key (the same value as SHORTLINKS_KEY in the site) |
+| `webhookSecret` | secret |  | Webhook signing secret |
+| `statsMonths` | number (1–120) | `24` | Keep click statistics for (months) |
+| `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process) |
+| `auditDays` | number (30–3650) | `365` | Keep the audit trail for (days) |
+| `linkFields` | string |  | Custom fields on links (JSON; see the README) |
+
+## Storage
+
+Plugin-owned collections (EmDash plugin storage), with their indexes.
+
+| Collection | Indexes | Unique |
+| --- | --- | --- |
+| `links` | `status`, `createdAt`, `campaign`, `scope`, `scope+createdAt`, `campaign+createdAt`, `status+createdAt` | `key` |
+| `stats` | `linkId`, `month`, `linkId+month` |  |
+| `audit` | `at`, `target`, `actor`, `target+at` |  |
+| `webhooks` | `createdAt` |  |
+| `deliveries` | `status`, `createdAt`, `status+nextAt` |  |
+
+## Admin pages
+
+| Path | Label | Group |
+| --- | --- | --- |
+| `/links` | Short links | Short links |
+| `/import` | Import and export | Short links |
+| `/webhooks` | Webhooks | Short links |
+| `/audit` | Audit trail | Short links |
+
+Dashboard widgets: Short links (`clicks`, third).
+
+## Hooks
+
+- `plugin:activate`
+- `cron`
+
+## Routes
+
+Served at `/_emdash/api/plugins/shortlinks/<route>`. Public routes need no EmDash session; the others need the permission shown.
+
+| Route | Methods | Access | Notes |
+| --- | --- | --- | --- |
+| `resolve` | POST | public (needs `x-server-key`) | json body |
+| `qr` | GET | public | raw response; Cache-Control private, max-age=3600 |
+| `export` | GET | public | raw response |
+| `links/list` | POST | `content:edit_any` |  |
+| `links/get` | POST | `content:edit_any` |  |
+| `links/create` | POST | `content:edit_any` |  |
+| `links/update` | POST | `content:edit_any` |  |
+| `links/delete` | POST | `content:edit_any` |  |
+| `admin` | POST | `content:edit_any` |  |
+
+## MCP tools
+
+Available to AI agents through EmDash's MCP server, with the same permissions as the route each calls.
+
+### `shortlinks_list`
+
+List short links, newest first, optionally by campaign, status or site. Pass the cursor to page.
+
+Route `links/list`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `campaign` | string |  | max length 80 |
+| `status` | "active" \| "disabled" |  |  |
+| `scope` | string |  | max length 40 |
+| `cursor` | string |  | max length 500 |
+| `limit` | integer |  | ≥ 1, ≤ 100 |
+
+### `shortlink_get`
+
+Read one short link and its daily clicks, QR scans, top countries and referrers.
+
+Route `links/get`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `code` | string | yes | max length 32 |
+| `scope` | string | yes | max length 40, default "" |
+| `days` | integer |  | ≥ 1, ≤ 366 |
+
+### `shortlink_create`
+
+Create a live short link to a URL or an entry (collection:id), with optional code, campaign, UTM tags and expiry.
+
+Route `links/create`; needs `content:edit_any`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `target` | string | yes | min length 3, max length 2000 |
+| `code` | string \| "" |  |  |
+| `scope` | string \| "" |  |  |
+| `title` | string |  | max length 200 |
+| `campaign` | string |  | max length 80 |
+| `utmSource` | string |  | max length 80 |
+| `utmMedium` | string |  | max length 80 |
+| `utmCampaign` | string |  | max length 80 |
+| `expiresOn` | string \| "" |  |  |
+| `custom` | object |  |  |
+
+### `shortlink_update`
+
+Change where a short link goes, its UTM tags, expiry or status (active/disabled).
+
+Route `links/update`; needs `content:edit_any`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `code` | string | yes | max length 32 |
+| `scope` | string | yes | max length 40, default "" |
+| `changes` | object | yes |  |
+
+### `shortlink_delete`
+
+Delete a short link and its statistics. Visitors then reach the fallback page.
+
+Route `links/delete`; needs `content:edit_any`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `code` | string | yes | max length 32 |
+| `scope` | string | yes | max length 40, default "" |
+
+## Site helpers
+
+Type declarations of the site helpers, as published. Import them from the paths shown.
+
+### `@cherwell/emdash-shortlinks/astro`
+
+```ts
+//#region src/astro.d.ts
+/**
+ * Site side of Short Links: the /s/<code> route.
+ *
+ *   // src/pages/s/[code].ts
+ *   import { shortlinkRoute } from "@cherwell/emdash-shortlinks/astro";
+ *   export const { GET, HEAD } = shortlinkRoute({ key: import.meta.env.SHORTLINKS_KEY });
+ *
+ * With the multisite plugin, pass the site so codes can be scoped per site:
+ *   shortlinkRoute({ key, scope: (ctx) => ctx.locals.site?.key })
+ *
+ * EmDash won't let a plugin route redirect off-site, so this route asks the
+ * plugin (in-process, with a server key) and redirects itself.
+ */
+interface RouteContext {
+  params: Record<string, string | undefined>;
+  request: Request;
+  url: URL;
+  locals: Record<string, unknown> & {
+    emdash?: {
+      handlePublicPluginApiRoute?: (id: string, method: string, path: string, req: Request) => Promise<{
+        data?: unknown;
+      }>;
+    };
+  };
+  clientAddress?: string;
+}
+interface ShortlinkRouteOptions {
+  /** The plugin's server key (same value as its "Server key" setting). */
+  key: string | undefined;
+  /** Site key for per-site codes (multisite). */
+  scope?: (ctx: RouteContext) => string | undefined | null;
+  /** Where to go if the plugin can't be reached. */
+  fallback?: string;
+  /** Plugin id, if installed under another one. */
+  pluginId?: string;
+}
+declare function shortlinkRoute(opts: ShortlinkRouteOptions): {
+  GET: (ctx: RouteContext) => Promise<Response>;
+  HEAD: (ctx: RouteContext) => Promise<Response>;
+};
+//#endregion
+export { ShortlinkRouteOptions, shortlinkRoute };
+```

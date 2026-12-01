@@ -1,0 +1,16 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      emdash:
+        patterns: ["emdash", "@emdash-cms/*"]
+      dev-tools:
+        patterns: ["*"]
+        exclude-patterns: ["emdash", "@emdash-cms/*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

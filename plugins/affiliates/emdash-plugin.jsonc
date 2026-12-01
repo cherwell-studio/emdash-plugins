@@ -1,0 +1,77 @@
+{
+	"$schema": "./node_modules/@emdash-cms/plugin-cli/schemas/emdash-plugin.schema.json",
+
+	"slug": "affiliates",
+	"publisher": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+	"name": "Affiliate Links",
+	"license": "MIT",
+	"author": { "name": "Cherwell Studio", "url": "https://cherwell.studio" },
+	"security": { "url": "https://github.com/cherwell-studio/emdash-plugins/security/advisories/new" },
+	"description": "Earn from links you already write: Awin, CJ, Impact, Booking.com and more, sponsored links, click IDs, conversions by page.",
+	"keywords": ["affiliate links", "awin", "booking.com", "commission", "sponsored links"],
+	"repo": "https://github.com/cherwell-studio/emdash-plugins",
+
+	// The registry listing: long-form pages (each at most 2,000 characters) and images.
+	"sections": {
+		"description": { "file": "docs/overview.md" },
+		"installation": { "file": "docs/install.md" },
+		"faq": { "file": "docs/faq.md" },
+		"changelog": { "file": "CHANGELOG.md" },
+		"security": { "file": "docs/security.md" }
+	},
+	"release": {
+		"requires": { "env:emdash": ">=1.0.0" },
+		"artifacts": {
+			"icon": { "file": "assets/icon.png" },
+			"banner": { "file": "assets/banner.png" }
+		}
+	},
+
+	// Why each capability:
+	// - content:read notes which entries link to a programme's merchants, for the Pages screen.
+	// - network:request:unrestricted delivers webhooks to addresses the site owner enters, checks managed links' destinations still answer,
+	//   and reads the Awin, Impact and Tiqets reporting APIs when you add their tokens.
+	"capabilities": ["content:read", "network:request:unrestricted"],
+	"allowedHosts": [],
+
+	"storage": {
+		"programmes": { "indexes": ["name", "status", "network"] },
+		"links": { "indexes": ["createdAt", "retiredAt", "programmeId", ["retiredAt", "createdAt"]] },
+		"clicks": { "indexes": ["day", "programmeId", "linkId"] },
+		"conversions": { "indexes": ["occurredAt", "status", "programmeId", "network", ["status", "occurredAt"]] },
+		"imports": { "indexes": ["at"] },
+		"audit": { "indexes": ["at", "target", "actor", ["target", "at"]] },
+		"webhooks": { "indexes": ["createdAt"] },
+		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] }
+	},
+
+	"admin": {
+		"pages": [
+			{ "path": "/report", "label": "Performance", "icon": "chart-bar", "group": "Affiliates" },
+			{ "path": "/programmes", "label": "Programmes", "icon": "handshake", "group": "Affiliates" },
+			{ "path": "/links", "label": "Managed links", "icon": "link", "group": "Affiliates" },
+			{ "path": "/conversions", "label": "Conversions", "icon": "receipt", "group": "Affiliates" },
+			{ "path": "/networks", "label": "Networks", "icon": "plugs-connected", "group": "Affiliates" },
+			{ "path": "/pages", "label": "Pages linking", "icon": "files", "group": "Affiliates" },
+			{ "path": "/webhooks", "label": "Webhooks", "icon": "plugs", "group": "Affiliates" },
+			{ "path": "/audit", "label": "Audit trail", "icon": "clock-counter-clockwise", "group": "Affiliates" }
+		],
+		"widgets": [{ "id": "clicks", "title": "Affiliates", "size": "third" }],
+		"settingsSchema": {
+			"prefix": { "type": "string", "label": "Path the site serves tracked links on", "default": "/go/" },
+			"disclosure": { "type": "string", "label": "Disclosure shown on pages with affiliate links", "default": "We earn a commission if you book through some links on this page, at no cost to you.", "multiline": true },
+			"currency": { "type": "string", "label": "Default currency (ISO code) when a network sends none", "default": "GBP" },
+			"serverKey": { "type": "secret", "label": "Server key (the same value as AFFILIATES_KEY in the site)" },
+			"postbackSecret": { "type": "secret", "label": "Postback token (networks send it as ?token= or the X-Postback-Token header)" },
+			"webhookSecret": { "type": "secret", "label": "Webhook signing secret" },
+			"clickDays": { "type": "number", "label": "Keep click records for (days; long enough for stays booked a year ahead)", "default": 400, "min": 30, "max": 800 },
+			"healthChecks": { "type": "boolean", "label": "Check managed links' destinations weekly", "default": true },
+			"syncDays": { "type": "number", "label": "Reporting APIs: days of transactions to read each sync", "default": 30, "min": 1, "max": 90 },
+			"awinApiToken": { "type": "secret", "label": "Awin API token (to sync transactions daily)" },
+			"impactAuthToken": { "type": "secret", "label": "Impact auth token (to sync actions daily)" },
+			"tiqetsApiToken": { "type": "secret", "label": "Tiqets API token (to sync orders and refunds daily)" },
+			"callBudget": { "type": "number", "label": "Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process)", "default": 28, "min": 10, "max": 10000 },
+			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 365, "min": 30, "max": 3650 }
+		}
+	}
+}

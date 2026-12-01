@@ -1,0 +1,31 @@
+name: Bug report
+description: Something in a plugin doesn't work as documented.
+labels: [bug]
+body:
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Plugin
+      options: [Affiliate Links, CRM and Memberships, Newsletter, Short Links, Multisite, Several or not sure]
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The plugin's version and EmDash's (from package.json or Admin ▸ Plugins).
+      placeholder: "@cherwell/emdash-shortlinks 1.0.0, emdash 1.6.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How it runs
+      options: [Sandboxed on Cloudflare, In-process on Cloudflare, Local development (Node), Not sure]
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: Include the error code from the response (for example `{ "ok": false, "error": "..." }`) and steps to reproduce.
+    validations:
+      required: true
