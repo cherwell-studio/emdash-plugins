@@ -2,8 +2,12 @@ import type { PluginContext } from "emdash/plugin";
 import { z } from "zod";
 
 import { Refusal, audit, budgetOf, diff, emit, id, parseCsv, sha256 } from "@cherwell/emdash-kit";
-import { type PublicConfig, hostOf, matcher, programmeForHost } from "./match";
-import { type Click, type Conversion, type ImportRun, type Link, type Programme, type Settings, accountKey, day, isActive, stores } from "./model";
+import { type PublicConfig, hostOf, matcher, placementOf, programmeForHost } from "./match";
+import { parseRates } from "./currency";
+import { type Click, type Conversion, type ImportRun, type Link, type Programme, type Settings, type Split, type Target, accountKey, day, isActive, stores } from "./model";
+import { type ReportOptions, buildReport, bumpConversions, bumpDay, ROLLUP_VERSION } from "./report";
+import { MAX_COUNTRIES, VARIANT_KEYS, countryOf, pickTarget, tagsOf } from "./routing";
+import { type SourceHint, parseSourceHosts, sourceOf } from "./source";
 import { CONNECTORS, ConnectorError } from "./connectors";
 import { NETWORKS, SettingsError, buildLink, canMove, currencyOf, parseWhen, pick, statusOf, toMinor, validHost } from "./networks";
 
@@ -93,14 +97,85 @@ export async function allProgrammes(ctx: PluginContext) {
 // ── Managed links ──────────────────────────────────────────────────────────
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,60}$/;
+const TAGS = z.array(z.string().max(40)).max(20);
+const GEO = z.record(z.string().max(5), z.string().max(2048));
+const VARIANTS = z.array(z.object({ url: z.string().max(2048), weight: z.number().int().min(1).max(100).optional() })).max(4);
 export const LinkInput = z.object({
 	destination: z.string().url().max(2048),
 	name: z.string().trim().max(200).optional(),
 	slug: z.string().trim().toLowerCase().max(61).optional(),
 	programmeId: z.string().max(60).optional(),
+	tags: TAGS.optional(),
+	/** Administrators only: per-country destinations. */
+	geo: GEO.optional(),
+	/** Administrators only: start a split test between these 2–4 destinations. */
+	variants: VARIANTS.optional(),
 });
 
-const linkId = (slug: string) => `lnk_${slug}`;
+/** Change a managed link: its name, tags, per-country destinations or split test. Leave a field out to keep it. */
+export const LinkUpdateInput = z.object({
+	slug: z.string().trim().toLowerCase().max(61),
+	name: z.string().trim().max(200).nullable().optional(),
+	tags: TAGS.optional(),
+	/** Country → URL; `{}` or null removes them all. */
+	geo: GEO.nullable().optional(),
+	/** 2–4 arms start a new test (unless they match the running one); `[]` or null stops it, keeping the default destination. */
+	variants: VARIANTS.nullable().optional(),
+});
+export type LinkUpdateInput = z.infer<typeof LinkUpdateInput>;
+
+export const linkId = (slug: string) => `lnk_${slug}`;
+
+const hostIn = (host: string, hosts: string[]) => hosts.some((h) => host === h || host.endsWith(`.${h}`));
+const hostsOf = (p: Programme) => (p.hosts.length ? p.hosts : (NETWORKS[p.network]?.hosts ?? []));
+
+/**
+ * A geo or split-test destination: http(s) only. It's tracked through the link's own programme when on its
+ * hosts (or the programme builds its links in the network's dashboard), else through whichever programme
+ * covers its host. A geo destination no programme covers is kept, sent untracked; a split-test arm must be
+ * tracked, so a test always compares earnings.
+ */
+function targetOf(progs: Array<{ id: string; data: Programme }>, own: { id: string; data: Programme }, raw: string, untracked: boolean): Target {
+	let u: URL;
+	try {
+		u = new URL(raw);
+	} catch {
+		throw new Refusal("DESTINATION_INVALID");
+	}
+	if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) throw new Refusal("DESTINATION_INVALID");
+	const host = u.hostname.toLowerCase().replace(/^www\./, "");
+	if (own.data.network === "tracked" || hostIn(host, hostsOf(own.data))) return { url: u.toString(), programmeId: own.id };
+	const match = programmeForHost(publicProgrammes(progs, true).map((p) => ({ ...p, active: true })), host);
+	if (match) return { url: u.toString(), programmeId: match.id };
+	if (!untracked) throw new Refusal("DESTINATION_NOT_MERCHANT");
+	return { url: u.toString(), programmeId: null };
+}
+
+function geoOf(progs: Array<{ id: string; data: Programme }>, own: { id: string; data: Programme }, geo: Record<string, string>): Record<string, Target> | null {
+	const entries = Object.entries(geo);
+	if (entries.length > MAX_COUNTRIES) throw new Refusal("TOO_MANY_COUNTRIES");
+	const out: Record<string, Target> = {};
+	for (const [k, url] of entries) {
+		const c = countryOf(k);
+		if (!c) throw new Refusal("COUNTRY_INVALID");
+		out[c] = targetOf(progs, own, url, true);
+	}
+	return entries.length ? out : null;
+}
+
+function splitOf(progs: Array<{ id: string; data: Programme }>, own: { id: string; data: Programme }, variants: Array<{ url: string; weight?: number }>, id: number): Split {
+	if (variants.length < 2 || variants.length > 4) throw new Refusal("VARIANTS_COUNT");
+	return { id, startedAt: new Date().toISOString(), variants: variants.map((v, i) => ({ key: VARIANT_KEYS[i]!, weight: v.weight ?? 1, ...targetOf(progs, own, v.url, false) })) };
+}
+
+const urlString = (u: string) => {
+	try {
+		return new URL(u).toString();
+	} catch {
+		return u;
+	}
+};
+const sameArms = (a: Split | null | undefined, b: Array<{ url: string; weight?: number }>) => Boolean(a) && a!.variants.length === b.length && a!.variants.every((v, i) => v.url === urlString(b[i]!.url) && v.weight === (b[i]!.weight ?? 1));
 
 export async function createLink(ctx: PluginContext, input: z.infer<typeof LinkInput>, actor: string) {
 	let dest: URL;
@@ -127,6 +202,10 @@ export async function createLink(ctx: PluginContext, input: z.infer<typeof LinkI
 	const slug = input.slug || `${(input.name || dest.hostname.replace(/^www\./, "")).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "link"}-${crypto.randomUUID().slice(0, 4)}`;
 	if (!SLUG.test(slug) || slug === "u") throw new Refusal("SLUG_INVALID");
 	const link: Link = { slug, programmeId: programme.id, name: input.name || null, destination: dest.toString(), retiredAt: null, createdAt: new Date().toISOString(), health: null };
+	const tags = tagsOf(input.tags ?? []);
+	if (tags.length) link.tags = tags;
+	if (input.geo) link.geo = geoOf(progs, programme, input.geo);
+	if (input.variants?.length) link.split = splitOf(progs, programme, input.variants, 1);
 	const res = await ctx.kv.compareAndSet(`slug:${slug}`, null, programme.id);
 	if (!res.applied) throw new Refusal("SLUG_TAKEN");
 	await stores(ctx).links.put(linkId(slug), link);
@@ -134,6 +213,61 @@ export async function createLink(ctx: PluginContext, input: z.infer<typeof LinkI
 	await audit(ctx, actor, "affiliates.link.create", linkId(slug), null, link);
 	await emit(ctx, "affiliates.link.created", { slug, programmeId: programme.id, destination: link.destination });
 	return { id: linkId(slug), slug, link };
+}
+
+/** Change a link's name, tags, per-country destinations or split test. Its default destination stays. */
+export async function updateLink(ctx: PluginContext, input: LinkUpdateInput, actor: string) {
+	const { links } = stores(ctx);
+	const id = linkId(input.slug);
+	const cur = await links.getVersioned(id);
+	if (!cur) throw new Refusal("NOT_FOUND");
+	const before = cur.value;
+	const progs = await allProgrammes(ctx);
+	const own = progs.find((p) => p.id === before.programmeId);
+	if (!own) throw new Refusal("NO_PROGRAMME");
+	const next: Link = { ...before, updatedAt: new Date().toISOString() };
+	if (input.name !== undefined) next.name = input.name || null;
+	if (input.tags !== undefined) next.tags = tagsOf(input.tags);
+	if (input.geo !== undefined) next.geo = input.geo ? geoOf(progs, own, input.geo) : null;
+	if (input.variants !== undefined) {
+		if (!input.variants?.length) {
+			if (before.split) next.lastSplit = { ...before.split, endedAt: new Date().toISOString(), kept: null };
+			next.split = null;
+		} else if (!sameArms(before.split, input.variants)) {
+			// A new test is numbered on, so its clicks never mix with an earlier test's in reports.
+			next.split = splitOf(progs, own, input.variants, Math.max(before.split?.id ?? 0, before.lastSplit?.id ?? 0) + 1);
+		}
+	}
+	if (!(await links.compareAndSet(id, cur.revision, next)).applied) throw new Refusal("CHANGED");
+	await audit(ctx, actor, "affiliates.link.update", id, ...Object.values(diff(before as never, next as never)));
+	await emit(ctx, "affiliates.link.updated", { slug: next.slug, tags: next.tags ?? [], countries: Object.keys(next.geo ?? {}), split: next.split ? { id: next.split.id, variants: next.split.variants.map((v) => ({ key: v.key, url: v.url, weight: v.weight })) } : null });
+	return next;
+}
+
+/**
+ * End a link's split test. With `keep`, that arm becomes the link's default destination (and its programme
+ * the link's); without, the default destination stays.
+ */
+export async function endSplit(ctx: PluginContext, slug: string, keep: string | null, actor: string) {
+	const { links } = stores(ctx);
+	const id = linkId(slug);
+	const cur = await links.getVersioned(id);
+	if (!cur?.value.split) throw new Refusal("NOT_FOUND");
+	const before = cur.value;
+	const split = before.split!;
+	const winner = keep ? split.variants.find((v) => v.key === keep) : undefined;
+	if (keep && !winner) throw new Refusal("VARIANT_UNKNOWN");
+	const next: Link = { ...before, split: null, lastSplit: { ...split, endedAt: new Date().toISOString(), kept: winner?.key ?? null }, updatedAt: new Date().toISOString() };
+	if (winner?.programmeId) {
+		next.destination = winner.url;
+		next.programmeId = winner.programmeId;
+		next.health = null;
+	}
+	if (!(await links.compareAndSet(id, cur.revision, next)).applied) throw new Refusal("CHANGED");
+	await invalidate(ctx);
+	await audit(ctx, actor, "affiliates.split.end", id, { destination: before.destination, split }, { destination: next.destination, kept: winner?.key ?? null });
+	await emit(ctx, "affiliates.split.ended", { slug, test: split.id, kept: winner?.key ?? null, destination: next.destination });
+	return next;
 }
 
 /** Retired links still redirect, untracked, so nothing on the page breaks. */
@@ -193,6 +327,10 @@ export interface Visitor {
 	page: string | null;
 	country: string | null;
 	device: Click["device"];
+	/** Where on the page the link sat; dropped unless it matches `^[a-z0-9-]{1,40}$`. */
+	placement?: string | null;
+	/** Where the visitor came from, as the site's /go/ route saw it. */
+	source?: SourceHint | null;
 }
 
 /**
@@ -206,13 +344,21 @@ export async function resolveClick(ctx: PluginContext, s: Settings, input: { slu
 	let programmeId: string | null = null;
 	let linkRef: string | null = null;
 	let destination: string;
+	let served: string | null = null;
+	let tags: string[] | null = null;
+	// Drawn before the destination, so a split test's arm follows from it.
+	const click = clickId();
 	if (input.slug) {
 		const link = await stores(ctx).links.get(linkId(input.slug));
 		if (!link) throw new Refusal("NOT_FOUND");
-		destination = link.destination;
-		if (!link.retiredAt) {
-			programmeId = link.programmeId;
+		// Stored targets only: the visitor's country picks one, never supplies one, so this is no open redirect.
+		const chosen = pickTarget(link, visitor.country, click);
+		destination = chosen.url;
+		if (!link.retiredAt && chosen.programmeId) {
+			programmeId = chosen.programmeId;
 			linkRef = linkId(input.slug);
+			served = chosen.served;
+			tags = link.tags?.length ? link.tags : null;
 		}
 	} else {
 		const to = input.to ?? "";
@@ -227,7 +373,6 @@ export async function resolveClick(ctx: PluginContext, s: Settings, input: { slu
 	if (!programme) return { url: destination, tracked: false };
 	const full = await stores(ctx).programmes.get(programme.id);
 	if (!full) return { url: destination, tracked: false };
-	const click = clickId();
 	let url: string;
 	try {
 		url = buildLink(full.network, { destination: new URL(destination), click, account: await account(ctx, full.network), programme: full.params }).toString();
@@ -236,8 +381,13 @@ export async function resolveClick(ctx: PluginContext, s: Settings, input: { slu
 	}
 	if (visitor.human) {
 		try {
-			await stores(ctx).clicks.put(click, { programmeId: programme.id, linkId: linkRef, page: visitor.page, device: visitor.device, country: visitor.country, day: day(), at: new Date().toISOString() });
-			await bumpDay(ctx, programme.id, visitor.page);
+			const own = [new URL(ctx.site.url).hostname];
+			const src = sourceOf(visitor.source, own, parseSourceHosts(s.sourceHosts));
+			const record: Click = { programmeId: programme.id, linkId: linkRef, page: visitor.page, device: visitor.device, country: countryOf(visitor.country), day: day(), at: new Date().toISOString(), placement: placementOf(visitor.placement), channel: src.channel, referrer: src.referrer, utm: src.utm };
+			if (served) record.served = served;
+			if (tags) record.tags = tags;
+			await stores(ctx).clicks.put(click, record);
+			await bumpDay(ctx, record);
 		} catch {
 			// Recording must never cost the visitor their redirect.
 		}
@@ -245,59 +395,7 @@ export async function resolveClick(ctx: PluginContext, s: Settings, input: { slu
 	return { url, tracked: true };
 }
 
-interface DayAgg {
-	clicks: number;
-	byProgramme: Record<string, number>;
-	byPage: Record<string, number>;
-}
-
-async function bumpDay(ctx: PluginContext, programmeId: string, page: string | null) {
-	const key = `day:${day()}`;
-	for (let attempt = 0; attempt < 3; attempt++) {
-		const cur = await ctx.kv.getVersioned<DayAgg>(key);
-		const v: DayAgg = cur?.value ?? { clicks: 0, byProgramme: {}, byPage: {} };
-		v.clicks++;
-		v.byProgramme[programmeId] = (v.byProgramme[programmeId] ?? 0) + 1;
-		if (page && (page in v.byPage || Object.keys(v.byPage).length < 300)) v.byPage[page] = (v.byPage[page] ?? 0) + 1;
-		if ((await ctx.kv.compareAndSet(key, cur?.revision ?? null, v)).applied) return;
-	}
-}
-
 // ── Conversions ────────────────────────────────────────────────────────────
-
-interface MonthAgg {
-	/** programmeId (or "_") → currency → totals in minor units. */
-	byProgramme: Record<string, Record<string, { count: number; commission: number; approved: number }>>;
-	byPage: Record<string, Record<string, { count: number; commission: number }>>;
-}
-
-async function bumpMonth(ctx: PluginContext, before: Conversion | null, after: Conversion) {
-	const apply = (agg: MonthAgg, c: Conversion, sign: 1 | -1) => {
-		const counts = c.status !== "declined";
-		const pk = c.programmeId ?? "_";
-		const p = ((agg.byProgramme[pk] ??= {})[c.currency] ??= { count: 0, commission: 0, approved: 0 });
-		if (counts) {
-			p.count += sign;
-			p.commission += sign * c.commission;
-			if (c.status === "approved" || c.status === "paid") p.approved += sign * c.commission;
-		}
-		if (c.page && counts) {
-			const g = ((agg.byPage[c.page] ??= {})[c.currency] ??= { count: 0, commission: 0 });
-			g.count += sign;
-			g.commission += sign * c.commission;
-		}
-	};
-	const months = new Set([before?.occurredAt.slice(0, 7), after.occurredAt.slice(0, 7)].filter(Boolean) as string[]);
-	for (const m of months) {
-		for (let attempt = 0; attempt < 3; attempt++) {
-			const cur = await ctx.kv.getVersioned<MonthAgg>(`month:${m}`);
-			const agg: MonthAgg = cur?.value ?? { byProgramme: {}, byPage: {} };
-			if (before && before.occurredAt.slice(0, 7) === m) apply(agg, before, -1);
-			if (after.occurredAt.slice(0, 7) === m) apply(agg, after, 1);
-			if ((await ctx.kv.compareAndSet(`month:${m}`, cur?.revision ?? null, agg)).applied) break;
-		}
-	}
-}
 
 export interface Row {
 	id: string | null;
@@ -316,10 +414,23 @@ export const rowFrom = (network: string, raw: Record<string, string>): Row => {
 
 export type Outcome = "added" | "updated" | "unchanged" | "refused";
 
+/** What a conversion takes from its click: programme, page, managed link, placement and source. */
+function attributionOf(click: Click | null, clickRef: string, before: Conversion | null) {
+	const from = click ?? before;
+	const extra = { ...(from?.served ? { served: from.served } : {}), ...(from?.tags?.length ? { tags: from.tags } : {}) };
+	if (click) return { programmeId: click.programmeId, clickId: clickRef, page: click.page, linkId: click.linkId, placement: click.placement ?? null, channel: click.channel ?? null, utm: click.utm ?? null, ...extra };
+	return { programmeId: before?.programmeId ?? null, clickId: before?.clickId ?? null, page: before?.page ?? null, linkId: before?.linkId ?? null, placement: before?.placement ?? null, channel: before?.channel ?? null, utm: before?.utm ?? null, ...extra };
+}
+
+const same = (a: Conversion, b: Conversion) =>
+	a.status === b.status && a.commission === b.commission && a.amount === b.amount && a.currency === b.currency && a.occurredAt === b.occurredAt && a.programmeId === b.programmeId && a.clickId === b.clickId && a.page === b.page && (a.linkId ?? null) === b.linkId && (a.placement ?? null) === b.placement && (a.channel ?? null) === b.channel && (a.served ?? null) === (b.served ?? null) && (a.tags ?? []).join() === (b.tags ?? []).join();
+
 /**
  * Store one reported transaction, once per (network, external id). Matched
- * to its click (and so its programme and page) when the click id came back.
- * Statuses only move forward; amounts may be negative (reversals).
+ * to its click (and so its programme, page, managed link, placement and
+ * source) when the click id came back, now or in a later report.
+ * Statuses only move forward; amounts may be negative (reversals). The
+ * daily report totals move with it: the old values out, the new ones in.
  */
 export async function upsertConversion(ctx: PluginContext, s: Settings, network: string, row: Row, importId: string | null): Promise<{ outcome: Outcome; matched: boolean; problem?: string }> {
 	if (!row.id) return { outcome: "refused", matched: false, problem: "no transaction id" };
@@ -327,34 +438,38 @@ export async function upsertConversion(ctx: PluginContext, s: Settings, network:
 	if (commission === null) return { outcome: "refused", matched: false, problem: `${row.id}: no commission` };
 	const { conversions, clicks } = stores(ctx);
 	const cid = `cnv_${network}_${(await sha256(`${network}|${row.id}`)).slice(0, 24)}`;
-	const before = await conversions.get(cid);
 	const clickRef = (row.click ?? "").trim().toLowerCase();
 	const click = /^[a-z2-7]{16}$/.test(clickRef) ? await clicks.get(clickRef) : null;
 	const status = statusOf(network, row.status);
-	const matchedNow = { programmeId: click?.programmeId ?? before?.programmeId ?? null, clickId: click ? clickRef : (before?.clickId ?? null), page: click?.page ?? before?.page ?? null };
-	// A row older than what we hold (its status can't follow ours) changes nothing but a newly matched click.
-	const stale = before !== null && before.status !== status && !canMove(before.status, status);
-	const next: Conversion = stale
-		? { ...before, ...matchedNow }
-		: {
-				network,
-				externalId: row.id.slice(0, 200),
-				...matchedNow,
-				status,
-				amount: toMinor(row.amount) ?? before?.amount ?? 0,
-				commission,
-				currency: currencyOf(row.currency) ?? before?.currency ?? s.currency,
-				occurredAt: parseWhen(row.occurredAt, s.dateOrder === "dmy" ? "dmy" : "mdy") ?? before?.occurredAt ?? new Date().toISOString(),
-				importId: importId ?? before?.importId ?? null,
-				updatedAt: new Date().toISOString(),
-			};
-	const same = (a: Conversion, b: Conversion) => a.status === b.status && a.commission === b.commission && a.amount === b.amount && a.currency === b.currency && a.programmeId === b.programmeId && a.clickId === b.clickId && a.page === b.page;
-	if (before && same(before, next)) return { outcome: "unchanged", matched: Boolean(next.programmeId) };
-	if (stale) next.updatedAt = new Date().toISOString();
-	await conversions.put(cid, next);
-	await bumpMonth(ctx, before, next);
-	await emit(ctx, before ? "affiliates.conversion.updated" : "affiliates.conversion.created", { id: cid, network, externalId: next.externalId, programmeId: next.programmeId, page: next.page, status: next.status, commission: next.commission, currency: next.currency });
-	return { outcome: before ? "updated" : "added", matched: Boolean(next.programmeId) };
+	// Written with the revision read, so a concurrent change (another postback, the totals migration) is re-read, never overwritten.
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const cur = await conversions.getVersioned(cid);
+		const before = cur?.value ?? null;
+		const matchedNow = attributionOf(click, clickRef, before);
+		// A row older than what we hold (its status can't follow ours) changes nothing but a newly matched click.
+		const stale = before !== null && before.status !== status && !canMove(before.status, status);
+		const next: Conversion = stale
+			? { ...before, ...matchedNow, updatedAt: new Date().toISOString(), rolled: ROLLUP_VERSION }
+			: {
+					network,
+					externalId: row.id.slice(0, 200),
+					...matchedNow,
+					status,
+					amount: toMinor(row.amount) ?? before?.amount ?? 0,
+					commission,
+					currency: currencyOf(row.currency) ?? before?.currency ?? s.currency,
+					occurredAt: parseWhen(row.occurredAt, s.dateOrder === "dmy" ? "dmy" : "mdy") ?? before?.occurredAt ?? new Date().toISOString(),
+					importId: importId ?? before?.importId ?? null,
+					updatedAt: new Date().toISOString(),
+					rolled: ROLLUP_VERSION,
+				};
+		if (before && same(before, next)) return { outcome: "unchanged", matched: Boolean(next.programmeId) };
+		if (!(await conversions.compareAndSet(cid, cur?.revision ?? null, next)).applied) continue;
+		await bumpConversions(ctx, [...(before?.rolled ? [{ c: before, sign: -1 as const }] : []), { c: next, sign: 1 }]);
+		await emit(ctx, before ? "affiliates.conversion.updated" : "affiliates.conversion.created", { id: cid, network, externalId: next.externalId, programmeId: next.programmeId, page: next.page, placement: next.placement, channel: next.channel, served: next.served ?? null, tags: next.tags ?? [], status: next.status, commission: next.commission, currency: next.currency });
+		return { outcome: before ? "updated" : "added", matched: Boolean(next.programmeId) };
+	}
+	return { outcome: "refused", matched: false, problem: `${row.id}: changed while saving; send it again` };
 }
 
 // ── Imports (CSV and reporting APIs), a few rows per run ───────────────────
@@ -454,18 +569,49 @@ export async function runSync(ctx: PluginContext, s: Settings & Record<string, u
 
 // ── Where merchant links appear ────────────────────────────────────────────
 
-/** Per entry, the programmes its links reach: one KV write per save. */
-export async function noteEntry(ctx: PluginContext, s: Settings, ref: string, hrefs: Iterable<string>) {
-	const config = await publicConfig(ctx, s);
-	const m = matcher({ ...config, programmes: config.programmes.map((p) => ({ ...p, active: true, autoLink: true })) });
-	const found: Array<{ programme: string; url: string }> = [];
+/** Outbound links kept per entry for Opportunities and the editor panel. */
+export const MAX_OUTBOUND = 60;
+
+/** An entry's links to other sites: http(s), not our own host, at most 60. */
+export function outboundOf(hrefs: Iterable<string>, ownHosts: string[]): string[] {
+	const own = new Set(ownHosts.map((h) => h.toLowerCase().replace(/^www\./, "")));
+	const out: string[] = [];
 	for (const h of hrefs) {
+		const host = hostOf(h);
+		if (host && /^https?:\/\//i.test(h) && !own.has(host) && !out.includes(h) && out.length < MAX_OUTBOUND) out.push(h);
+	}
+	return out;
+}
+
+/** What `out:<collection>:<id>` holds: the entry's outbound links when it was last saved or scanned. */
+export interface Outbound {
+	urls: string[];
+	at: string;
+}
+
+/**
+ * Note one entry's links: the programmes they reach (`refs:`, for Pages linking) and every outbound link
+ * (`out:`, for Opportunities). Two KV calls. A scan skips the deletes, since an entry with no links has
+ * nothing stored unless a save put it there, and that save's hook clears it again.
+ */
+export async function noteLinks(ctx: PluginContext, config: PublicConfig, ref: string, hrefs: Iterable<string>, clear = true) {
+	const m = matcher({ ...config, programmes: config.programmes.map((p) => ({ ...p, active: true, autoLink: true })) });
+	const all = [...hrefs];
+	const found: Array<{ programme: string; url: string }> = [];
+	for (const h of all) {
 		const d = m.decorate(h);
 		if (d.isAffiliate && found.length < 50) found.push({ programme: d.programme!, url: h });
 	}
-	const key = `refs:${ref}`;
-	if (found.length) await ctx.kv.set(key, found);
-	else await ctx.kv.delete(key);
+	const urls = outboundOf(all, [new URL(ctx.site.url).hostname]);
+	if (found.length) await ctx.kv.set(`refs:${ref}`, found);
+	else if (clear) await ctx.kv.delete(`refs:${ref}`);
+	if (urls.length) await ctx.kv.set(`out:${ref}`, { urls, at: new Date().toISOString() } satisfies Outbound);
+	else if (clear) await ctx.kv.delete(`out:${ref}`);
+}
+
+/** Per entry, the programmes its links reach and its outbound links: two KV writes per save. */
+export async function noteEntry(ctx: PluginContext, s: Settings, ref: string, hrefs: Iterable<string>) {
+	await noteLinks(ctx, await publicConfig(ctx, s), ref, hrefs);
 }
 
 export async function pagesLinking(ctx: PluginContext, host?: string) {
@@ -483,45 +629,12 @@ export async function pagesLinking(ctx: PluginContext, host?: string) {
 
 // ── Reports ────────────────────────────────────────────────────────────────
 
-export async function report(ctx: PluginContext, days: number) {
-	const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
-	const [dayRows, monthRows, progs] = await Promise.all([ctx.kv.list("day:"), ctx.kv.list("month:"), allProgrammes(ctx)]);
-	const names = new Map(progs.map((p) => [p.id, p.data.name]));
-	const clicks = { total: 0, byProgramme: {} as Record<string, number>, byPage: {} as Record<string, number>, series: [] as Array<[string, number]> };
-	for (const r of dayRows) {
-		const d = r.key.slice(4);
-		if (d < since) continue;
-		const v = r.value as DayAgg;
-		clicks.total += v.clicks;
-		clicks.series.push([d, v.clicks]);
-		for (const [k, n] of Object.entries(v.byProgramme)) clicks.byProgramme[k] = (clicks.byProgramme[k] ?? 0) + n;
-		for (const [k, n] of Object.entries(v.byPage)) clicks.byPage[k] = (clicks.byPage[k] ?? 0) + n;
-	}
-	clicks.series.sort((a, b) => a[0].localeCompare(b[0]));
-	const earn: Record<string, Record<string, { count: number; commission: number; approved: number }>> = {};
-	const pageEarn: Record<string, Record<string, { count: number; commission: number }>> = {};
-	for (const r of monthRows) {
-		if (`${r.key.slice(6)}-31` < since) continue;
-		const v = r.value as MonthAgg;
-		for (const [pid, byCur] of Object.entries(v.byProgramme))
-			for (const [cur, t] of Object.entries(byCur)) {
-				const e = ((earn[pid] ??= {})[cur] ??= { count: 0, commission: 0, approved: 0 });
-				e.count += t.count;
-				e.commission += t.commission;
-				e.approved += t.approved;
-			}
-		for (const [page, byCur] of Object.entries(v.byPage))
-			for (const [cur, t] of Object.entries(byCur)) {
-				const e = ((pageEarn[page] ??= {})[cur] ??= { count: 0, commission: 0 });
-				e.count += t.count;
-				e.commission += t.commission;
-			}
-	}
-	const programmes = [...new Set([...Object.keys(clicks.byProgramme), ...Object.keys(earn)])].map((pid) => ({ id: pid, name: names.get(pid) ?? (pid === "_" ? "Unmatched" : pid), clicks: clicks.byProgramme[pid] ?? 0, earnings: earn[pid] ?? {} }));
-	const pages = [...new Set([...Object.keys(clicks.byPage), ...Object.keys(pageEarn)])].map((page) => ({ page, clicks: clicks.byPage[page] ?? 0, earnings: pageEarn[page] ?? {} }));
-	programmes.sort((a, b) => b.clicks - a.clicks);
-	pages.sort((a, b) => b.clicks - a.clicks);
-	return { days, clicks: clicks.total, series: clicks.series, programmes, pages: pages.slice(0, 50) };
+/** The reporting currency and its rates, when set. */
+export const ratesOf = (s: Settings) => (s.reportCurrency ? parseRates(s.reportCurrency, s.exchangeRates, s.ratesDate) : null);
+
+/** The report for a period, with the previous period of the same length to compare. */
+export async function report(ctx: PluginContext, s: Settings, input: ReportOptions = {}, progs?: Array<{ id: string; data: Programme }>, rows?: Parameters<typeof buildReport>[5]) {
+	return buildReport(ctx, input, progs ?? (await allProgrammes(ctx)), s.prefix, ratesOf(s), rows);
 }
 
 /**
@@ -541,6 +654,12 @@ export async function prune(ctx: PluginContext, s: Settings, withDays = true) {
 	}
 	if (withDays && budget.fits(2)) {
 		const days = (await ctx.kv.list("day:")).filter((r) => r.key.slice(4) < before).slice(0, 10);
+		for (const d of days) if (budget.fits(1)) await ctx.kv.delete(d.key);
+	}
+	// Conversion totals outlive clicks (conversions are kept), but a report never looks back past 800 days.
+	if (withDays && budget.fits(2)) {
+		const old = new Date(Date.now() - 800 * 86_400_000).toISOString().slice(0, 10);
+		const days = (await ctx.kv.list("conv:")).filter((r) => r.key.slice(5) < old).slice(0, 10);
 		for (const d of days) if (budget.fits(1)) await ctx.kv.delete(d.key);
 	}
 	if (more) await ctx.kv.set("prune:more", true);

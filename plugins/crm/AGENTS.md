@@ -36,4 +36,4 @@ pnpm --filter @cherwell/emdash-crm test
 pnpm --filter @cherwell/emdash-crm build
 ```
 
-Then, at the repo root, `pnpm docs` regenerates `docs/reference.md` and `llms.txt`; `pnpm docs:check` fails if they are out of date.
+Then, at the repo root, `pnpm run docs` regenerates `docs/reference.md` and `llms.txt`; `pnpm docs:check` fails if they are out of date.

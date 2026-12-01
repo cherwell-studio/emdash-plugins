@@ -153,7 +153,7 @@ pnpm --filter @cherwell/emdash-newsletter validate
 pnpm --filter @cherwell/emdash-newsletter typecheck
 pnpm --filter @cherwell/emdash-newsletter test
 pnpm --filter @cherwell/emdash-newsletter build
-pnpm docs   # at the repo root: regenerates docs/reference.md and llms.txt
+pnpm run docs   # at the repo root: regenerates docs/reference.md and llms.txt
 ```
 
 ## Licence

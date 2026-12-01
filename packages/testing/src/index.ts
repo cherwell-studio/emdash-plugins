@@ -37,6 +37,8 @@ export interface TestContextOptions {
 	content?: Record<string, Array<Record<string, unknown> & { id: string }>>;
 	/** Public addresses `ctx.content.getPublicUrl` returns, keyed `collection:id`. */
 	publicUrls?: Record<string, string>;
+	/** Give the context `ctx.schema` (as `schema:read` does): its collections are those in `content`. Default false. */
+	schema?: boolean;
 	/** Fix the clock for revision and cursor ordering. Defaults to a counter. */
 	now?: () => number;
 }
@@ -451,6 +453,19 @@ export function createTestContext(opts: TestContextOptions = {}): TestContext {
 			},
 		},
 	};
+	if (opts.schema) {
+		const info = (slug: string) => ({ slug, label: slug, labelSingular: null, description: null, supports: [], hasSeo: false, titleField: null, dateField: null, urlPattern: null, routable: false, hidden: false, fields: [] });
+		ctx.schema = {
+			async listCollections() {
+				calls.hit("schema.listCollections");
+				return [...content.keys()].map(info);
+			},
+			async getCollection(slug: string) {
+				calls.hit("schema.getCollection");
+				return content.has(slug) ? info(slug) : null;
+			},
+		};
+	}
 	if (opts.email !== false)
 		ctx.email = {
 			async send(message: SentEmail) {

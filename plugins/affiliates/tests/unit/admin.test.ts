@@ -9,7 +9,7 @@ describe("admin screens", () => {
 		const cid = clickRef((await click(t, { to: "https://sykescottages.co.uk/" })).url);
 		await postback(t, `network=awin&token=pb-secret-0123456789&id=T1&click=${cid}&commission=10&status=approved`);
 		await postback(t, "network=awin&token=pb-secret-0123456789&id=T2&commission=3&currency=EUR");
-		for (const path of ["/report", "/programmes", "/links", "/conversions", "/networks", "/pages", "/webhooks", "/audit", "/unknown", "widget:clicks"]) {
+		for (const path of ["/report", "/programmes", "/links", "/conversions", "/networks", "/pages", "/opportunities", "/webhooks", "/audit", "/unknown", "widget:clicks"]) {
 			t.calls.reset();
 			const view = await page(t, path, EDITOR);
 			expect(text(view)).not.toContain("Something went wrong");
@@ -27,7 +27,12 @@ describe("admin screens", () => {
 		const t = await setup();
 		expect(text(await page(t, "/report"))).toContain("No clicks yet");
 		expect(text(await submit(t, "period", { days: "365" }))).toContain('"initial_value":"365"');
-		expect(text(await submit(t, "period", { days: "-4" }))).toContain('"initial_value":"1"');
+		expect(text(await submit(t, "period", { days: "-4" }))).toContain('"initial_value":"30"');
+		expect(text(await submit(t, "period", { days: "7", by: "channel" }))).toContain('"initial_value":"channel"');
+		const custom = text(await submit(t, "period", { days: "custom", from: "2026-01-01", to: "2026-01-31", by: "nope" }));
+		expect(custom).toContain('"initial_value":"custom"');
+		expect(custom).toContain('"initial_value":"2026-01-01"');
+		expect(custom).toContain("1 Dec 2025 to 31 Dec 2025");
 		expect(text(await submit(t, "period", {}))).toContain('"initial_value":"30"');
 		expect(text(await action(t, "noop"))).toContain("Affiliate performance");
 		expect(text(await submit(t, "unknown", {}))).toContain("Affiliate performance");

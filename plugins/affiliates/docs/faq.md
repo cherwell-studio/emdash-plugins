@@ -1,23 +1,29 @@
 **Which networks does it support?**
-Awin, CJ, Impact, Partnerize, Booking.com, Viator, GetYourGuide, Tiqets, direct deals with one business, and tracked links built in a network's own dashboard (such as Expedia Group). Awin, Impact and Tiqets can sync conversions daily through their reporting APIs; the others use CSV import or postbacks.
+Awin, CJ, Impact, Partnerize, Booking.com, Viator, GetYourGuide, Tiqets, direct deals and links built in a network's dashboard. Awin, Impact and Tiqets sync daily; the others use CSV import or postbacks.
 
 **What does it record about visitors?**
-Per click: the programme, the managed link if any, the page on your site, the device class, the country and the time. No visitor identifier, IP address or cookie. Bots, link previews, prefetches and `HEAD` requests are not counted. Clicks are deleted after 400 days (`clickDays`).
+Per click: the programme, link, page, placement, traffic channel (referring host or UTM tags), device class, country and, for a geo or split link, the destination served. No cookie, visitor ID or IP address. Bots and prefetches aren't counted. Clicks are deleted after `clickDays` (400).
+
+**How do split tests work without cookies?**
+Each click goes to one arm, chosen from its random click ID by weight. The report compares arms on clicks, conversions and EPC; end the test to keep the winner.
+
+**How are countries chosen?**
+From Cloudflare's country for the request. It only picks among destinations an administrator stored, so it's never an open redirect.
+
+**Where do Opportunities come from?**
+Entries' outbound links, noted on save. **Scan published content** adds older entries in the background. Search engines, social sites and public bodies are left out.
 
 **What happens when I pause a programme?**
-On the next render its links are plain links again, with no `rel="sponsored"`. A managed `/go/<slug>` link of a paused programme, or a retired one, still redirects to the merchant, untracked. A `/go/u?to=` link to a host no active programme covers returns 404.
-
-**Can `/go/u` be used as an open redirect?**
-No. The plugin checks the host against active programmes on every click and answers 404 for anything else.
-
-**Why doesn't the Pages linking screen show my older pages?**
-Entries are noted when they are saved. Save an entry again to add it.
+Its links are plain on the next render. A managed `/go/<slug>` link still reaches the merchant, untracked; `/go/u?to=` returns 404.
 
 **Can I import the same CSV twice?**
-Yes. Conversions are keyed by network and transaction ID, so a repeat changes nothing. Statuses only move forward, and negative amounts are kept as reversals. An import takes up to 5,000 rows. For UK or EU exports with dates like `02/11/2026`, set `dateOrder` to day first.
-
-**Does it run in the Cloudflare sandbox?**
-Yes. Each background run stays within 28 host calls (`callBudget`). Imports, syncs and link checks continue on the next minute's run. Raise the budget when running in-process.
+Yes. Conversions are keyed by network and transaction ID; statuses only move forward.
 
 **Does it convert currencies?**
-No. Commission is totalled per currency. `currency` (default `GBP`) applies only when a network sends none.
+Totals stay per currency. Set a reporting currency and your own rates to add a converted total, labelled with the rates' date. Nothing is looked up online.
+
+**Who gets the weekly summary?**
+Up to five addresses you set, if your site can send email. It's off by default; alerts also go to your webhooks.
+
+**Does it run in the Cloudflare sandbox?**
+Yes. Each run stays within 28 host calls; long work continues the next minute.

@@ -56,7 +56,7 @@ pnpm check        # validate manifests, typecheck, build, test, and check genera
 
 Work on one plugin with `pnpm --filter @cherwell/emdash-<slug> <validate|typecheck|test|build|dev>`. Tests run each plugin through EmDash's real sandbox (Worker Loader and the host bridge, on workerd), so what passes here behaves the same on Cloudflare.
 
-After changing a manifest, routes or a site helper, run `pnpm build && pnpm docs` to regenerate the references and `llms.txt` files; CI fails if they're out of date. See [CONTRIBUTING.md](CONTRIBUTING.md) for the rest.
+After changing a manifest, routes or a site helper, run `pnpm build && pnpm run docs` to regenerate the references and `llms.txt` files; CI fails if they're out of date. See [CONTRIBUTING.md](CONTRIBUTING.md) for the rest.
 
 ## Repository layout
 

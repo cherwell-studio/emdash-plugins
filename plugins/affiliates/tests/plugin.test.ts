@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createPluginRuntimeTestHost, type PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
 
+import { goRoute } from "../src/astro";
 import { matcher } from "../src/match";
 import { buildLink, canMove, statusOf, toMinor } from "../src/networks";
 
@@ -260,10 +261,138 @@ describe("pages and admin", () => {
 		const h = await setup();
 		await awin(h);
 		await click(h, { to: "https://www.sykescottages.co.uk/" });
-		for (const page of ["/report", "/programmes", "/links", "/conversions", "/networks", "/pages", "/webhooks", "/audit"]) {
+		for (const page of ["/report", "/programmes", "/links", "/conversions", "/networks", "/pages", "/opportunities", "/webhooks", "/audit"]) {
 			const view = await h.admin.loadPage(page, { user: ADMIN } as never);
 			expect(JSON.stringify(view)).not.toContain("Something went wrong");
 		}
 		expect(JSON.stringify(await h.admin.loadWidget("clicks", { user: ADMIN } as never))).toContain("Clicks, 30 days");
+	});
+});
+
+describe("placement and source, through /go/", () => {
+	it("records where on the page and where from, attributes the sale to both, and reports and exports them", async () => {
+		const h = await setup();
+		await awin(h);
+		// The site's /go/ route, calling the sandboxed plugin as EmDash would.
+		const handle = async (_id: string, method: string, path: string, req: Request) => {
+			const res = await h.actions.routes.request(path.slice(1), { method, headers: Object.fromEntries(req.headers), body: await req.json() });
+			return (await res.json()) as unknown;
+		};
+		const { GET } = goRoute({ key: KEY });
+		const to = encodeURIComponent("https://www.sykescottages.co.uk/cottage/x");
+		const visit = async (query: string, referer: string) => {
+			const url = `https://example.com/go/u?to=${to}&${query}`;
+			return GET({ request: new Request(url, { headers: { "user-agent": "Mozilla/5.0 (iPhone) Mobile Safari", referer } }), url: new URL(url), params: { path: "u" }, locals: { emdash: { handlePublicPluginApiRoute: handle } } });
+		};
+		const res = await visit("pl=hero&ref=www.google.co.uk", "https://example.com/stay/feathers");
+		expect(res.status).toBe(302);
+		const location = res.headers.get("location")!;
+		expect(location).toMatch(/^https:\/\/www\.awin1\.com\//);
+		expect(location).not.toContain("hero");
+		expect(location).not.toContain("google");
+		expect((await visit("pl=inline", "https://example.com/stay/feathers?utm_source=newsletter&utm_campaign=spring")).status).toBe(302);
+		const clicks = await h.inspect.storage.list<Record<string, any>>("clicks");
+		const hero = clicks.find((c) => c.data.placement === "hero")!;
+		expect(hero.data).toMatchObject({ page: "/stay/feathers", channel: "search", referrer: "google.co.uk", device: "mobile" });
+		expect(clicks.find((c) => c.data.placement === "inline")!.data).toMatchObject({ channel: "campaign", utm: { source: "newsletter", campaign: "spring" } });
+		const cid = new URL(location).searchParams.get("clickref")!;
+		expect(cid).toBe(hero.id);
+		await raw(h, "postback", { method: "GET", query: `network=awin&token=${POSTBACK}&id=T1&click=${cid}&commission=12.50&amount=250&status=approved` });
+		const conv = (await h.inspect.storage.list<Record<string, any>>("conversions"))[0]!;
+		expect(conv.data).toMatchObject({ placement: "hero", channel: "search", page: "/stay/feathers", rolled: 1 });
+		const rep = await api(h, "report", { days: 7 }, EDITOR);
+		expect(rep.totals).toMatchObject({ clicks: 2, conversions: 1, conversionRate: 0.5 });
+		expect(rep.totals.earnings.GBP).toMatchObject({ commission: 1250, epc: 625, aov: 25000 });
+		expect(rep.breakdowns.placement.find((r: any) => r.key === "hero").earnings.GBP).toMatchObject({ commission: 1250, epc: 1250 });
+		expect(rep.breakdowns.channel.map((r: any) => r.key).sort()).toEqual(["campaign", "search"]);
+		expect(await api(h, "export/link", { kind: "clicks" }, EDITOR)).toMatchObject({ ok: false });
+		const link = await api(h, "export/link", { kind: "conversions", days: 7 });
+		const csv = await h.actions.routes.request("export", { method: "GET", url: link.url });
+		expect(csv.status).toBe(200);
+		expect(await csv.text()).toContain(",hero,search,");
+	});
+});
+
+describe("geo and split managed links, through /go/", () => {
+	/** The site's /go/ route, calling the sandboxed plugin as EmDash would. */
+	const go = (h: PluginRuntimeTestHost) => {
+		const handle = async (_id: string, method: string, path: string, req: Request) => {
+			const res = await h.actions.routes.request(path.slice(1), { method, headers: Object.fromEntries(req.headers), body: await req.json() });
+			return (await res.json()) as unknown;
+		};
+		const { GET } = goRoute({ key: KEY });
+		return (slug: string, headers: Record<string, string> = {}) => {
+			const url = `https://example.com/go/${slug}`;
+			return GET({ request: new Request(url, { headers: { "user-agent": "Mozilla/5.0 (Macintosh) Safari", referer: "https://example.com/stay/feathers", ...headers } }), url: new URL(url), params: { path: slug }, locals: { emdash: { handlePublicPluginApiRoute: handle } } });
+		};
+	};
+
+	it("sends each country to its own destination, tracked by the programme that covers it", async () => {
+		const h = await setup();
+		await awin(h);
+		await h.admin.submit("/networks", "account:booking", { aid: "123" }, { user: ADMIN } as never);
+		const booking = (await api(h, "programmes/save", { name: "Booking.com", network: "booking", status: "active" })).id as string;
+		await api(h, "links/create", { destination: "https://www.sykescottages.co.uk/cottage/x", slug: "cottage-x", tags: ["cottages"] });
+		expect(await api(h, "links/update", { slug: "cottage-x", geo: { DE: "https://www.booking.com/de.html" } }, EDITOR)).toMatchObject({ ok: false });
+		expect(await api(h, "links/update", { slug: "cottage-x", geo: { DE: "https://www.booking.com/de.html", FR: "https://gites.example/fr" } })).toMatchObject({ ok: true });
+		const visit = go(h);
+		const de = await visit("cottage-x", { "cf-ipcountry": "DE" });
+		expect(de.status).toBe(302);
+		const deUrl = new URL(de.headers.get("location")!);
+		expect(deUrl.hostname).toBe("www.booking.com");
+		expect(deUrl.searchParams.get("aid")).toBe("123");
+		const gb = await visit("cottage-x", { "cf-ipcountry": "GB" });
+		expect(gb.headers.get("location")).toMatch(/^https:\/\/www\.awin1\.com\//);
+		const fr = await visit("cottage-x", { "cf-ipcountry": "FR" });
+		expect(fr.headers.get("location")).toBe("https://gites.example/fr");
+		const clicks = await h.inspect.storage.list<Record<string, any>>("clicks");
+		expect(clicks.map((c) => [c.data.served, c.data.country, c.data.programmeId === booking]).sort()).toEqual([
+			["default", "GB", false],
+			["geo:DE", "DE", true],
+		]);
+		expect(clicks[0]!.data.tags).toEqual(["cottages"]);
+		const rep = await api(h, "report", { days: 1 }, EDITOR);
+		expect(rep.breakdowns.target.map((r: any) => r.label).sort()).toEqual(["/go/cottage-x · DE", "/go/cottage-x · default"]);
+	});
+
+	it("rotates a split test by click ID, records each arm and keeps the winner", async () => {
+		const h = await setup();
+		await awin(h);
+		await api(h, "links/create", { destination: "https://www.sykescottages.co.uk/cottage/x", slug: "cottage-x" });
+		expect(await api(h, "links/update", { slug: "cottage-x", variants: [{ url: "https://www.sykescottages.co.uk/a" }, { url: "https://www.sykescottages.co.uk/b" }] })).toMatchObject({ ok: true });
+		const visit = go(h);
+		for (let i = 0; i < 8; i++) {
+			const res = await visit("cottage-x");
+			expect(res.status).toBe(302);
+			const loc = new URL(res.headers.get("location")!);
+			const arm = new URL(loc.searchParams.get("ued")!).pathname.slice(1);
+			const click = (await h.inspect.storage.list<Record<string, any>>("clicks")).find((c) => c.id === loc.searchParams.get("clickref"))!;
+			expect(click.data.served).toBe(`split1:${arm}`);
+		}
+		const ended = await api(h, "links/split/end", { slug: "cottage-x", keep: "b" });
+		expect(ended.link).toMatchObject({ destination: "https://www.sykescottages.co.uk/b", split: null });
+		const after = new URL((await visit("cottage-x")).headers.get("location")!);
+		expect(after.searchParams.get("ued")).toBe("https://www.sykescottages.co.uk/b");
+	});
+});
+
+describe("the editor panel and opportunities", () => {
+	it("shows the open entry's links, its programmes and what has no programme", async () => {
+		const h = await setup();
+		await awin(h);
+		await h.fixtures.collection({ slug: "posts", label: "Posts", fields: [{ slug: "website", label: "Website", type: "url" }, { slug: "shop", label: "Shop", type: "url" }] } as never);
+		const entry = await h.fixtures.content("posts", { slug: "feathers", status: "published", data: { website: "https://www.sykescottages.co.uk/c", shop: "https://www.cottages.com/x" } } as never);
+		const view = await h.admin.loadEditorPanel("affiliates", "posts", entry.id, { user: ADMIN } as never);
+		const v = JSON.stringify(view);
+		expect(v).toContain("Sykes Cottages");
+		expect(v).toContain("Tracked");
+		expect(v).toContain("No programme earns from these sites yet: cottages.com");
+		const editorView = JSON.stringify(await h.admin.loadEditorPanel("affiliates", "posts", entry.id, { user: EDITOR } as never));
+		expect(editorView).toContain("cottages.com");
+		// The scan finds the same entry for Opportunities.
+		expect(await api(h, "opportunities/scan", {})).toMatchObject({ ok: true });
+		for (let i = 0; i < 3; i++) await h.transport.invokeHook("cron", { name: "minute", scheduledAt: new Date().toISOString() });
+		const opps = await api(h, "opportunities", {}, EDITOR);
+		expect(opps.opportunities.map((o: any) => o.site)).toContain("cottages.com");
 	});
 });

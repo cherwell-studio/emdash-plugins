@@ -43,10 +43,10 @@ pnpm --filter @cherwell/emdash-shortlinks validate
 pnpm --filter @cherwell/emdash-shortlinks typecheck
 pnpm --filter @cherwell/emdash-shortlinks test
 pnpm --filter @cherwell/emdash-shortlinks build
-pnpm docs   # regenerates docs/reference.md and llms.txt
+pnpm run docs   # regenerates docs/reference.md and llms.txt
 ```
 
-Run the four package commands before handing off, and `pnpm docs` when settings, routes, MCP tools or storage change. Never edit `docs/reference.md` or `llms.txt` by hand.
+Run the four package commands before handing off, and `pnpm run docs` when settings, routes, MCP tools or storage change. Never edit `docs/reference.md` or `llms.txt` by hand.
 
 ## Docs
 

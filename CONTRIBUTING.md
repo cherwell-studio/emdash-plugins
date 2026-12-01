@@ -19,7 +19,7 @@ pnpm check
 2. Keep `emdash-plugin.jsonc` in step with the code. Declare every capability you use and say why in the comment above `capabilities`.
 3. Stay within the call budget (see [How the plugins are built](docs/architecture.md#the-call-budget)). Tests fail if a route, hook or cron goes over.
 4. Add or change tests: unit tests in `tests/unit/` (fast, in Node, measured for coverage) and, for anything that depends on the host, a sandbox test in `tests/`. Test through routes, hooks and exported functions, not internals. `pnpm --filter @cherwell/emdash-<slug> coverage` must stay at or above 95% of lines, statements and functions and 90% of branches.
-5. If you changed a manifest, a route, an MCP tool or a site helper, run `pnpm build && pnpm docs` and commit the regenerated files.
+5. If you changed a manifest, a route, an MCP tool or a site helper, run `pnpm build && pnpm run docs` and commit the regenerated files.
 6. Update the plugin's README, and its `docs/install.md` or `docs/faq.md` if they're affected. Each registry page must stay under 2,000 characters.
 7. Add a changeset: `pnpm changeset`, pick the plugin and the bump, and write one line for the changelog.
 

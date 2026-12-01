@@ -1,6 +1,6 @@
 ## 1. Install the plugin
 
-In your EmDash admin, go to **Admin ▸ Plugins ▸ Browse**, search for *Affiliate Links* and approve its capabilities (`content:read`, `network:request:unrestricted`). Then add the site helpers:
+In **Admin ▸ Plugins ▸ Browse**, search for *Affiliate Links* and approve its capabilities: `content:read`, `schema:read` (scanning content for Opportunities), `email:send` (the optional weekly summary) and `network:request:unrestricted`. Then:
 
 ```sh
 npm install @cherwell/emdash-affiliates
@@ -14,7 +14,7 @@ import { goRoute } from "@cherwell/emdash-affiliates/astro";
 export const { GET, HEAD } = goRoute({ key: import.meta.env.AFFILIATES_KEY });
 ```
 
-Set the `AFFILIATES_KEY` environment variable to a long random value. Enter the same value in the plugin's **Server key** setting (`serverKey`). If you change the **Path** setting (`prefix`, default `/go/`), move the route to match.
+Set `AFFILIATES_KEY` to a long random value and enter it as the plugin's **Server key**. If you change the **Path** setting (default `/go/`), move the route to match.
 
 ## 3. Mark links in your templates
 
@@ -22,21 +22,24 @@ Set the `AFFILIATES_KEY` environment variable to a long random value. Enter the 
 ---
 import { affiliates } from "@cherwell/emdash-affiliates/astro";
 const aff = await affiliates(Astro);
-const book = aff.decorate(entry.data.booking_url);
+const book = aff.decorate(entry.data.booking_url, null, { placement: "hero" });
 ---
 {aff.hasAffiliateLinks(entry.data) && <p>{aff.disclosure}</p>}
-<a href={book.href} rel={book.rel}>Book</a>
+<a href={book.href} rel={book.rel} {...book.attributes}>Book</a>
 <PortableText value={aff.decoratePortableText(entry.data.body)} />
+<script is:inline set:html={aff.sourceScript} />
 ```
+
+The placement and the script are optional.
 
 ## 4. Add a programme
 
-As an administrator, under **Affiliates ▸ Networks**, enter your account (for Awin, `publisher_id`). Under **Programmes**, add the merchant's programme and activate it.
+As an administrator, enter your network account under **Affiliates ▸ Networks**, then add and activate the programme under **Programmes**. **Opportunities** suggests which to join.
 
 ## Check it works
 
-1. Open a page that links to the merchant. Within a minute, the link should point to `/go/u?to=…` with `rel="sponsored noopener"`.
-2. Click it. You should land on the network's tracking link, which forwards to the merchant.
-3. **Affiliates ▸ Performance** should show the click within a minute. A 404 from `/go/` means `AFFILIATES_KEY` and **Server key** differ, or no active programme covers that host.
+1. A page linking to the merchant should, within a minute, point to `/go/u?to=…` with `rel="sponsored noopener"`.
+2. Clicking it should reach the network's tracking link, then the merchant.
+3. **Performance** should show the click. A 404 from `/go/` means `AFFILIATES_KEY` and **Server key** differ, or no active programme covers that host.
 
-For postbacks, reporting-API sync and every setting, see [README.md](../README.md).
+Postbacks, sync, geo links, alerts and settings: see [README.md](../README.md).
