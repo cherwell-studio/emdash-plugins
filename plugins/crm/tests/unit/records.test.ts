@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ADMIN, BUDGET, EDITOR, measured, orgWithOwner, plugin, rows, setup, staff } from "./helpers";
 
 describe("organisations", () => {
-	it("creates, lists by prefix and status, pages, and reads one with people, terms and timeline", async () => {
+	it("creates, lists by prefix and status, pages, and reads one with people and timeline", async () => {
 		const t = await setup();
 		for (const name of ["Alpha", "Alder", "Beta"]) await staff(t, "organisations/create", { name, status: "active" });
 		await staff(t, "organisations/create", { name: "Archived Co", status: "archived" });
@@ -19,13 +19,12 @@ describe("organisations", () => {
 		expect(await staff(t, "organisations/list", { status: "bogus" })).toMatchObject({ ok: false, error: "INVALID_INPUT" });
 
 		const orgId = await orgWithOwner(t);
-		await staff(t, "memberships/record", { memberId: orgId, plan: "gold", paid: true });
 		await staff(t, "activities/add", { orgId, text: "Rang them", kind: "call" });
 		const { result, calls } = await measured(t, () => staff(t, "organisations/get", { id: orgId }));
 		expect(calls).toBeLessThanOrEqual(BUDGET);
 		expect(result.organisation.name).toBe("Hook Norton Brewery");
 		expect(result.people).toEqual([expect.objectContaining({ name: "Sam", email: "sam@hooky.example", role: "owner", primary: true })]);
-		expect(result.memberships[0]).toMatchObject({ plan: "gold", status: "active" });
+		expect(result).not.toHaveProperty("memberships");
 		expect(result.timeline.map((a: any) => a.text)).toContain("Rang them");
 		expect(await staff(t, "organisations/get", { id: "org_missing" })).toEqual({ ok: false, error: "NOT_FOUND" });
 		expect(await staff(t, "organisations/get", {})).toMatchObject({ error: "INVALID_INPUT" });
@@ -92,7 +91,7 @@ describe("people", () => {
 	it("finds by exact email or name prefix, pages, and updates details with a uniqueness check", async () => {
 		const t = await setup({ personFields: JSON.stringify([{ key: "dietary", label: "Dietary", type: "text", personal: true }, { key: "age", label: "Age", type: "number", required: true }]) });
 		// Bug: a required person field made it impossible to add anyone through the admin (its form has no
-		// custom fields), approve a claim or accept an invitation. Records made on someone's behalf skip it.
+		// custom fields) or through another plugin. Records made on someone's behalf skip it.
 		await orgWithOwner(t, "A", "ann@a.example");
 		await orgWithOwner(t, "B", "bob@b.example");
 		expect(rows(t, "people")).toHaveLength(2);

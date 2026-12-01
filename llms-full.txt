@@ -176,7 +176,7 @@ Off by default. Turn on **Send a weekly summary and alerts** (`weeklySummary`), 
 - the top five pages and programmes by clicks;
 - alerts: managed links whose destination failed its last health check, programmes ending within 14 days, active programmes (older than `quietDays`) with clicks but no conversions in the last `quietDays` days (default 30), and weekly clicks down by `dropPercent` or more (default 50%) on a week of at least 20 clicks.
 
-It's emailed to each address separately when the site has an email transport (`email:send`); without one, the email is skipped. Either way the summary and each kind of alert go to your webhooks. The `alerts` route (`affiliate_alerts`) shows the summary as it stands, and the Performance screen shows current alerts.
+It's emailed to each address separately when the site has an email transport (`email:send`); without one, the email is skipped. Its subject, text and HTML are a template you can rewrite on the plugin's **Emails** screen (see [Email templates](../../docs/emails.md)). Either way the summary and each kind of alert go to your webhooks. The `alerts` route (`affiliate_alerts`) shows the summary as it stands, and the Performance screen shows current alerts.
 
 ## Reporting currency
 
@@ -380,6 +380,7 @@ Plugin-owned collections (EmDash plugin storage), with their indexes.
 | `/networks` | Networks | Affiliates |
 | `/pages` | Pages linking | Affiliates |
 | `/opportunities` | Opportunities | Affiliates |
+| `/emails` | Emails | Affiliates |
 | `/webhooks` | Webhooks | Affiliates |
 | `/audit` | Audit trail | Affiliates |
 
@@ -725,27 +726,20 @@ export { DecorateOptions, Decorated, Matcher, PLACEMENT, PLACEMENT_PARAM, Public
 
 <!-- plugins/crm/README.md -->
 
-# CRM and Memberships for EmDash
+# CRM for EmDash
 
 
-**Organisations, people, membership renewals, listing claims and a members area for EmDash.**
+**Organisations, people and their roles for EmDash, with a service API for plugins that build on it.**
 
-A CRM for organisations that have members: tourism boards, chambers of commerce, business improvement districts, clubs and associations. It keeps organisations and people, membership terms and renewals, claims on your listings, follow-up tasks and a timeline, and lets members sign in to look after their own details.
+A CRM for sites that work with businesses and groups: tourism boards, chambers of commerce, business improvement districts, clubs and associations. It keeps the organisations you work with, the people in them and each person's role, with a timeline, follow-up tasks, imports and data requests.
 
-- **Organisations and people.** People can belong to several organisations, each with a role (owner, manager, billing, contact, or your own). Membership history is kept with dates, and every record can carry custom fields.
-- **Memberships.**
-  - Plans you define, for an organisation or an individual.
-  - Optional scopes (a site, a branch, a programme), a set term length and one currency.
-  - An unpaid renewal waits beside the active term until it's marked paid.
-  - Reminders go out before renewal (to the billing role first), and terms lapse after a grace period.
-- **Claims.**
-  - Visitors can claim an entry ("Is this your business?") and confirm by email; the confirm page posts back, so mail scanners can't confirm for them.
-  - Each claim is scored (for example, does the email domain match the website?).
-  - Staff approve, hold or reject. An approved claimant becomes an owner, and the existing owners are told.
-- **Members area.** Members sign in to see and update their organisation, invite colleagues (never into a role above their own), and message the team. The CRM issues a signed, short-lived *member pass* that other plugins can trust.
+- **Organisations and people.** A person can belong to several organisations, each with a role (owner, manager, billing, contact, or your own). Links are dated, so history is kept. Both take tags and custom fields.
+- **Entries.** An organisation can run content entries (a listing, an event). Each entry belongs to one organisation at most.
+- **Roles and permissions.** Each role carries a list of permissions. The CRM stores them; plugins built on it check them.
+- **Service API.** Other plugins can't read the CRM's storage, so they call its `service/*` routes with a shared **Service key**. [Memberships](../memberships) (`@cherwell/emdash-memberships`) works this way, and so can your own plugins.
 - **For teams and tools:**
   - tasks with due dates
-  - a timeline where staff choose what members can see
+  - a timeline of notes, calls and messages
   - CSV import in the background
   - a JSON API and MCP tools
   - signed webhooks
@@ -753,19 +747,20 @@ A CRM for organisations that have members: tourism boards, chambers of commerce,
   - data-protection tools to export or erase a person
 - **Built for a sandbox.** Every request stays inside Cloudflare's subrequest limit; long jobs run in batches.
 
-Memberships are invoiced outside the plugin: staff record each term's amount and invoice reference and mark it paid. There is no payment processor.
+The CRM holds no memberships, claims or members area of its own. Memberships and renewals are the [Memberships](../memberships) plugin; listing claims and a members area are plugins you build on the service API.
 
 ## Documentation
 
 - [Overview](docs/overview.md): what it does and who it's for.
-- [Installation](docs/install.md): install, settings and site wiring.
-- [FAQ](docs/faq.md): payments, sign-in, claims, data requests and sandbox limits.
+- [Installation](docs/install.md): install, settings and the Service key.
+- [FAQ](docs/faq.md): memberships, other plugins, data requests and sandbox limits.
 - [Reference](docs/reference.md): every setting, route, MCP tool and storage collection, generated from the code.
+- [The service API](../../docs/crm-service.md): the contract for plugins that build on the CRM.
 - [llms.txt](llms.txt): a summary for AI agents.
 
 ## Install
 
-From the EmDash registry: **Admin ▸ Plugins ▸ Browse**, then search for *CRM and Memberships*.
+From the EmDash registry: **Admin ▸ Plugins ▸ Browse**, then search for *CRM*.
 
 From npm:
 
@@ -778,7 +773,7 @@ import crm from "@cherwell/emdash-crm";
 emdash({ plugins: [crm] }); // or sandboxed: [crm]
 ```
 
-Then set at least **Plans** (e.g. `bronze,silver,gold`). For claims, set **Collections people may claim**. For a members area, set a **Member pass key** and **Server key** (see below).
+It works with no settings. To let other plugins use it, set a **Service key** (see below).
 
 ## Roles and permissions
 
@@ -793,102 +788,53 @@ Roles are listed highest first, each with its permissions. Here are the defaults
 }
 ```
 
-Permission names are free text. The CRM itself checks these:
+`*` means every permission any role lists, plus the base set (`profile.update`, `organisation.update`, `entries.update`, `people.invite`, `people.manage`, `membership.view`, `billing.view`, `report.view`, `notify`).
 
-- `organisation.update`
-- `people.invite`
-- `people.manage`
-- `membership.view`
-- `notify`: the people who receive notifications about the organisation's entries
+Permission names are free text. The CRM keeps them; the plugins built on it decide what each one allows. For example, a members area might show membership terms to `membership.view` and let `listing.update` edit the organisation's listings. Add the names your plugins check to your roles.
 
-Other plugins check their own names through the member pass. Add them to your roles as you need them (for example `listing.update` or `enquiries.view`).
+Some roles have a job:
 
-## Members area
+- **Owner role** (`ownerRole`, `owner`): every organisation keeps at least one. Removing, demoting or erasing the last owner is refused.
+- **Billing role** (`billingRole`, `billing`): who Memberships sends renewal reminders to first.
+- **Notify permission** (`notifyPermission`, `notify`): who gets notifications about the organisation's entries, unless the organisation lists its own addresses.
+- **Contact role** (`contactRole`, `contact`): given to people added without a role.
 
-Members are EmDash **Subscribers**: they sign in with a magic link and use pages you build on your site. The site kit does the plumbing:
+## Service API
 
-```ts
-import { crmClient, sendSignInLink, submitClaim, confirmClaim } from "@cherwell/emdash-crm/astro";
+Plugins that build on the CRM call `POST /_emdash/api/plugins/crm/service/<name>` on your own site, with the header `x-crm-service-key`. The routes are public, so the key is the only check: set **Service key** (`serviceKey`) to a long random value and give the same value to each plugin that uses the CRM. With no key set, every service call is refused.
 
-// Sign-in page (POST)
-await sendSignInLink(Astro, { key: env.CRM_KEY, email, next: "/members", adapter, createMagicLinkUrl });
-
-// Any members page
-const crm = crmClient(Astro);
-const me = await crm.me();          // organisations, roles, plans, entries, and a signed pass for each
-const org = await crm.organisation(me.orgs[0].orgId);
-```
-
-Set the plugin's **Server key** to the same long random value as your site's `CRM_KEY`. Signed-out visitors only reach EmDash's public runtime, so sign-in uses key-guarded routes that browsers can't use to test addresses. Links are only mailed to your own hosts, plus any listed in **Other hosts sign-in links may point to**.
-
-### The member pass
-
-`crm.me()` returns a pass for each organisation: a short-lived token (15 minutes by default; **Member pass lifetime**) signed with HMAC-SHA256. It holds:
-
-- `sub`: the member's email
-- the organisation's id and name
-- the member's role and permissions
-- active plans per scope
-- the entries the organisation runs
-- who gets notifications
-
-A plugin that shares the **Member pass key** verifies it with `verifyPass` from `@cherwell/emdash-crm/assertion`. That's how a private portal can trust CRM membership without reading the CRM's storage.
-
-## Claims
-
-1. Set **Collections people may claim**, e.g. `listing`.
-2. Add a form to your entry pages that calls `submitClaim(Astro, formData, "listing:<id>")`.
-3. Add a confirm page (`/claim/confirm`, or set **Claim confirm page**). It shows a button; on POST it calls `confirmClaim(Astro, token)`.
-
-The answer is always "check your email", so the form reveals nothing. The form is rate-limited per address (3 a day), per IP (**Claims per hour from one IP**, 20) and per entry (5 a day), and takes an optional Cloudflare Turnstile check. Confirmation links work for 7 days (**Claim link days**); unconfirmed claims are deleted after that.
-
-**Score signals:**
-
-| Signal | Points |
+| Route | Does |
 |---|---|
-| Email domain matches the organisation's or entry's website | +50 |
-| Email already on the organisation's record | +60 |
-| Free email provider | −20 |
-| A claim for the entry was rejected in the last year | −30 |
+| `service/config` | Roles with their permissions, and the role settings. |
+| `service/person` | A person by email or id, with their current organisations and roles. |
+| `service/organisation` | One organisation, optionally with its people. |
+| `service/organisations` | Name-prefix search, for pickers. |
+| `service/entry-owner` | Which organisation runs an entry. |
+| `service/organisation/create` | Adds an organisation. |
+| `service/organisation/update` | Changes contact details, adds entries, sets active plans, changes status (optionally only from given statuses). |
+| `service/person/ensure` | Finds a person by email or adds them. |
+| `service/link` | Adds a person to an organisation, changes their role, or ends their place. |
+| `service/activity` | A line on an organisation's timeline. |
+| `service/record` | A line in the CRM's audit trail, and an event to the CRM's webhooks. |
 
-Set **Approve confirmed claims at this score** to approve automatically, for example at 50.
+Every write names an `actor` for the audit trail. The full contract, with inputs and answers, is in [docs/crm-service.md](../../docs/crm-service.md). `@cherwell/emdash-kit` has the client (`crmService`).
+
+Organisations carry the **plans** Memberships keeps up to date (an active plan per scope). The organisation page shows them.
 
 ## Settings
 
 | Setting | Default | |
 |---|---|---|
-| Plans | `standard` | Lowest first. |
-| Scopes | none | E.g. site keys. Empty means one membership covers everything. |
-| Currency | `GBP` | |
-| Term | 12 months | |
-| Roles | the defaults above | JSON. |
-| Owner role / billing role | `owner` / `billing` | |
-| Notify permission | `notify` | |
-| Reminders | `60,30,7,0` | Days before renewal. |
-| Grace | 30 days | Before an unpaid term lapses. |
-| Signature, reply-to | none | Used in every email. |
-| Members sign-in page | `/members/sign-in` | |
-| Other sign-in hosts | none | For multisite. |
-| Collections people may claim | none (claims off) | |
-| Auto-approve score | 0 (never) | |
-| Free email domains | common providers | |
-| Member pass key | none | |
-| Server key | none | |
-| Webhook secret | none | |
-| Turnstile secret | none | |
-| Call budget | 28 | Host calls per background run. Raise it when running in-process. |
-| Audit and claim retention | 730 / 365 days | |
-| Custom fields on organisations and on people | none | JSON. Malformed definitions are ignored. |
-| Time zone (`timeZone`) | `UTC` | IANA name, e.g. `Europe/London`. Decides what "today" is for renewals, reminders, lapses, start and paid dates and task due dates. |
-| Contact role (`contactRole`) | `contact` | Given to people added without a role (imports, the staff form). |
-| Reminder note (`reminderNote`) | none | An extra paragraph in renewal reminders, e.g. how to pay. |
-| Claim confirm page (`claimConfirmUrl`) | `/claim/confirm` | A path on your site, or an `https://` address. |
-| Claim link days (`claimLinkDays`) | 7 | How long a claim confirmation link works. |
-| Claims per hour from one IP (`claimIpLimit`) | 20 | Raise it if many people claim from one network. |
-| Member pass lifetime (`passMinutes`) | 15 | Minutes. |
-| Sign-in link lifetime (`signInMinutes`) | 15 | Minutes. Only what the email says: match your site's magic-link lifetime. |
-| Invitations per member per day (`inviteLimit`) | 20 | |
-| Messages to the team per member per day (`contactLimit`) | 10 | |
+| Roles (`roles`) | the defaults above | JSON. Malformed JSON uses the defaults. |
+| Owner role, billing role (`ownerRole`, `billingRole`) | `owner`, `billing` | |
+| Notify permission (`notifyPermission`) | `notify` | |
+| Contact role (`contactRole`) | `contact` | |
+| Custom fields on organisations and people (`orgFields`, `personFields`) | none | JSON. Malformed definitions are ignored. |
+| Time zone (`timeZone`) | `UTC` | IANA name, e.g. `Europe/London`. Decides what "today" is for task due dates. |
+| Service key (`serviceKey`) | none | Shared with plugins that build on the CRM. |
+| Webhook secret (`webhookSecret`) | none | |
+| Call budget (`callBudget`) | 28 | Host calls per background run. Raise it when running in-process. |
+| Audit retention (`auditDays`) | 730 days | |
 | Webhook delivery records (`deliveryDays`) | 30 days | |
 
 Number settings outside their range are clamped, and an unknown time zone falls back to UTC.
@@ -906,9 +852,8 @@ Fields marked `personal` are included in data exports and cleared on erasure.
 
 | Capability | Why |
 |---|---|
-| `content:read` | Link organisations to the entries they run, and name an entry being claimed. |
-| `email:send` | Claim confirmations and decisions, renewal reminders, sign-in links. |
-| `network:request:unrestricted` | Webhooks to addresses you enter, and Turnstile checks. |
+| `content:read` | Link organisations to the entries they run, and show those entries' titles. |
+| `network:request:unrestricted` | Webhooks to addresses you enter. |
 
 ## API
 
@@ -919,35 +864,21 @@ All routes are under `/_emdash/api/plugins/crm/`. Responses are `{ ok: true, …
 | Route | Does |
 |---|---|
 | `organisations/list` | Lists organisations, filtered by `q`, `status`, `cursor` or `limit`. |
-| `organisations/get` | Reads one organisation (`id`). |
+| `organisations/get` | Reads one organisation (`id`) with its people and recent timeline. |
 | `organisations/create` | Creates an organisation. |
 | `organisations/update` | Updates an organisation. |
 | `people/find` | Finds people by `email` or name prefix `q`. |
 | `people/update` | Updates a person. |
-| `memberships/record` | Records a term (`memberType`, `memberId`, `plan`, `scope`, `startsOn`, `amount`, `invoiceRef`, `paid`). |
-| `memberships/pay` | Marks a term paid. |
 | `activities/add` | Adds a timeline entry. |
 | `tasks/list` | Lists tasks. |
 | `tasks/create` | Creates a task. |
 | `tasks/complete` | Completes a task. |
-| `claims/decide` | Approves, holds or rejects a claim. |
 
 **Administrators:** `privacy/export`, `privacy/erase` (each takes `email`).
 
-**Members (any signed-in user, scoped to their own email; an archived organisation is closed to its members):**
-
-- `member/me`
-- `member/org`
-- `member/org/update`
-- `member/people/invite`
-- `member/people/role`
-- `member/contact`
-
 **Public:**
 
-- `claims/submit`
-- `claims/confirm`
-- `people/known` and `member/send-link` (server key required)
+- the `service/*` routes above (Service key required)
 - `privacy/download` (GET; needs a signed link from **Data requests**, valid for 10 minutes)
 
 ### MCP tools
@@ -956,41 +887,35 @@ Turn them on in **Admin ▸ Plugins ▸ CRM ▸ MCP**.
 
 - **Read:** `crm_organisations_list`, `crm_organisation_get`, `crm_people_find`, `crm_tasks_list`
 - **Create:** `crm_organisation_create`, `crm_note_add`, `crm_task_create`
-- **Marked destructive** (they change records or what members see, so an agent must confirm): `crm_organisation_update`, `crm_membership_record`, `crm_claim_decide`
+- **Marked destructive** (an agent must confirm): `crm_organisation_update`
 
 ## Webhooks
 
-**Events:**
+**The CRM's events:**
 
 - **Organisations:** `crm.organisation.created`, `.updated`, `.archived`
 - **People:** `crm.person.created`, `.updated`, `.joined`, `.left`, `.role_changed`, `.erased`
-- **Memberships:** `crm.membership.created`, `.activated`, `.lapsed`, `.cancelled`
-- **Claims:** `crm.claim.verified`, `.approved`, `.rejected`, `.held`
-- **Other:** `crm.task.created`, `crm.member.message`
+- **Tasks:** `crm.task.created`
 
-Use `crm.membership.*` to subscribe to a group. For signing, retries and verification, see the [Short Links README](../shortlinks/README.md#webhooks); every Cherwell plugin uses the same format.
+Plugins built on the CRM send their events through `service/record`, so one webhook list covers them all. Their names start with the plugin, such as `memberships.term.created`, `.activated`, `.lapsed` and `.cancelled`; names starting `crm.` are refused. Memberships' events are offered from the start, and other plugins' events once the first one arrives. Use `memberships.*` to subscribe to a group. For signing, retries and verification, see the [Short Links README](../shortlinks/README.md#webhooks); every Cherwell plugin uses the same format.
 
 ## Data protection
 
-**Data requests** finds everything held about an email address. It is for administrators only: editors see the page but can't search, download or erase. From there you can:
+**Data requests** finds what the CRM holds about an email address. It is for administrators only: editors see the page but can't search, download or erase. From there you can:
 
-- **Download it** as JSON, through a signed link valid for 10 minutes: the person, their organisations and roles, memberships, claims, tasks and their own messages.
-- **Erase the person.** Their name, contact details and personal custom fields are removed. They leave every organisation, and their own messages and claims are deleted. The row stays, anonymised, so membership history stays consistent.
+- **Download it** as JSON, through a signed link valid for 10 minutes: the person, their organisations and roles, tasks about them and their own messages.
+- **Erase the person.** Their name, contact details and personal custom fields are removed. They leave every organisation, and their own messages are deleted. The row stays, anonymised, so history stays consistent.
 
 Erasing the last owner of an organisation is refused until another owner is added. Every request is in the audit trail.
 
+This covers only what the CRM holds. Plugins built on it keep their own records (membership terms, claims) and answer for them in their own data requests.
+
 ## Limits
 
-**Batched work:**
-
-- Renewals run hourly, up to about three reminders and five lapses per run in a Cloudflare sandbox. Raise **Call budget** when running in-process.
-- Imports run each row as up to three steps, in the background. Rows match an organisation by `id` or email; rows with neither always add a new one. Columns starting `_` are ignored.
-
-**Lists and limits:**
-
-- Member pages list up to five organisations per person.
-- Notifications go to the first five people with the notify permission.
-- Admin lists page 50 at a time.
+- Imports run each row as up to two steps (the organisation, then its contact) in the background. Rows match an organisation by `id` or email; rows with neither always add a new one. Columns starting `_` are ignored. Membership terms are imported by Memberships.
+- Data exports and erasure read messages in the first five organisations a person belongs to.
+- Admin lists and `service/organisations` page 50 at a time.
+- Up to 50 event names from other plugins are remembered for the webhook screen.
 
 ## Development
 
@@ -1009,7 +934,7 @@ MIT © Cherwell Studio
 
 <!-- plugins/crm/docs/reference.md -->
 
-# CRM and Memberships: reference
+# CRM: reference
 
 Exact facts about `@cherwell/emdash-crm` 1.0.0 (registry slug `crm`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/README.md).
 
@@ -1019,8 +944,6 @@ Exact facts about `@cherwell/emdash-crm` 1.0.0 (registry slug `crm`), generated 
 | --- | --- |
 | `@cherwell/emdash-crm` | The plugin descriptor: pass it to `sandboxed` (or `plugins`) in `emdash()` in astro.config. |
 | `@cherwell/emdash-crm/sandbox` | The plugin's runtime bundle (what the sandbox loads). |
-| `@cherwell/emdash-crm/assertion` | Site helpers for your Astro pages and middleware (see [Site helpers](#site-helpers)). |
-| `@cherwell/emdash-crm/astro` | Site helpers for your Astro pages and middleware (see [Site helpers](#site-helpers)). |
 
 Requires EmDash `>=1.0.0`. Licence: MIT.
 
@@ -1031,53 +954,28 @@ What the plugin asks permission for when you install it, and why.
 | Capability | Why |
 | --- | --- |
 | `content:read` |  |
-| `email:send` |  |
 | `network:request:unrestricted` |  |
 
 No fixed host allow-list (`allowedHosts` is empty).
 
 ## Settings
 
-Set under **Admin ▸ Plugins ▸ CRM and Memberships ▸ Settings**. Keys are what the API and `ctx.kv` use.
+Set under **Admin ▸ Plugins ▸ CRM ▸ Settings**. Keys are what the API and `ctx.kv` use.
 
 | Key | Type | Default | Label |
 | --- | --- | --- | --- |
-| `plans` | string | `standard` | Membership plans, lowest first (comma-separated) |
-| `scopes` | string |  | What a membership can cover (comma-separated, e.g. site keys); leave empty if one membership covers everything |
-| `currency` | string | `GBP` | Currency (ISO code) |
-| `termMonths` | number (1–60) | `12` | Membership term (months) |
 | `roles` | string |  | Roles and permissions as JSON, highest role first (see the README); empty uses the defaults |
 | `ownerRole` | string | `owner` | The role that owns an organisation |
-| `billingRole` | string | `billing` | The role that gets renewal reminders |
+| `billingRole` | string | `billing` | The role that gets renewal reminders (used by Memberships) |
 | `notifyPermission` | string | `notify` | Permission that receives notifications about an organisation's entries |
-| `reminderDays` | string | `60,30,7,0` | Renewal reminders, days before (comma-separated) |
-| `graceDays` | number (0–180) | `30` | Days after renewal before an unpaid membership lapses |
-| `senderName` | string |  | Signature at the end of emails |
-| `replyTo` | email |  | Reply-to address for emails |
-| `membersUrl` | string | `/members/sign-in` | Members area sign-in page |
-| `memberHosts` | string |  | Other hosts sign-in links may point to (comma-separated, for multisite) |
-| `claimCollections` | string |  | Collections people may claim (comma-separated); empty turns claims off |
-| `claimAutoApprove` | number (0–300) | `0` | Approve confirmed claims at this score (0 = never) |
-| `freeMailDomains` | string |  | Free email domains (lower a claim's score) |
-| `passKey` | secret |  | Member pass key (share with plugins that trust CRM members) |
-| `serverKey` | secret |  | Server key (the site's CRM_KEY, for members sign-in) |
-| `webhookSecret` | secret |  | Webhook signing secret |
-| `turnstileSecret` | secret |  | Cloudflare Turnstile secret key (optional, protects the claim form) |
-| `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process) |
-| `auditDays` | number (30–3650) | `730` | Keep the audit trail for (days) |
-| `claimDays` | number (30–3650) | `365` | Keep decided claims for (days) |
+| `contactRole` | string | `contact` | Role for people added without one (imports, staff) |
 | `orgFields` | string |  | Custom fields on organisations (JSON; see the README) |
 | `personFields` | string |  | Custom fields on people (JSON; see the README) |
-| `timeZone` | string | `UTC` | Time zone for renewal and due dates (IANA name, e.g. Europe/London) |
-| `contactRole` | string | `contact` | Role for people added without one (imports, staff) |
-| `reminderNote` | string |  | Extra paragraph in renewal reminders (e.g. how to pay) |
-| `claimConfirmUrl` | string | `/claim/confirm` | Claim confirm page (path or https address) |
-| `claimLinkDays` | number (1–30) | `7` | Days a claim confirmation link works |
-| `claimIpLimit` | number (1–1000) | `20` | Claims per hour from one IP address |
-| `passMinutes` | number (1–1440) | `15` | Member pass lifetime (minutes) |
-| `signInMinutes` | number (1–1440) | `15` | Sign-in link lifetime the email states (minutes; match your site) |
-| `inviteLimit` | number (1–1000) | `20` | Invitations per member per day |
-| `contactLimit` | number (1–1000) | `10` | Messages to the team per member per day |
+| `timeZone` | string | `UTC` | Time zone for due dates (IANA name, e.g. Europe/London) |
+| `serviceKey` | secret |  | Service key: give the same value to plugins that build on the CRM (Memberships and others) |
+| `webhookSecret` | secret |  | Webhook signing secret |
+| `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process) |
+| `auditDays` | number (30–3650) | `730` | Keep the audit trail for (days) |
 | `deliveryDays` | number (1–365) | `30` | Keep webhook delivery records for (days) |
 
 ## Storage
@@ -1089,10 +987,8 @@ Plugin-owned collections (EmDash plugin storage), with their indexes.
 | `organisations` | `status`, `nameKey`, `email`, `updatedAt`, `status+nameKey` |  |
 | `people` | `nameKey`, `createdAt` | `email` |
 | `links` | `orgId`, `personId`, `role` | `key` |
-| `memberships` | `memberId`, `status`, `scope`, `renewsOn`, `nextReminderOn`, `status+renewsOn`, `status+nextReminderOn` |  |
 | `activities` | `orgId`, `createdAt`, `orgId+createdAt` |  |
 | `tasks` | `orgId`, `personId`, `assignee`, `dueOn`, `done`, `done+dueOn`, `done+assignee`, `orgId+done` |  |
-| `claims` | `status`, `entryRef`, `email`, `createdAt`, `entryRef+status`, `status+createdAt` | `tokenHash` |
 | `audit` | `at`, `target`, `actor`, `target+at` |  |
 | `webhooks` | `createdAt` |  |
 | `deliveries` | `status`, `createdAt`, `status+nextAt` |  |
@@ -1103,8 +999,6 @@ Plugin-owned collections (EmDash plugin storage), with their indexes.
 | Path | Label | Group |
 | --- | --- | --- |
 | `/organisations` | Organisations | CRM |
-| `/renewals` | Renewals | CRM |
-| `/claims` | Claims | CRM |
 | `/tasks` | Tasks | CRM |
 | `/import` | Import | CRM |
 | `/privacy` | Data requests | CRM |
@@ -1124,16 +1018,18 @@ Served at `/_emdash/api/plugins/crm/<route>`. Public routes need no EmDash sessi
 
 | Route | Methods | Access | Notes |
 | --- | --- | --- | --- |
-| `member/me` | POST | `content:read` |  |
-| `member/org` | POST | `content:read` |  |
-| `member/org/update` | POST | `content:read` |  |
-| `member/people/invite` | POST | `content:read` |  |
-| `member/people/role` | POST | `content:read` |  |
-| `member/contact` | POST | `content:read` |  |
-| `people/known` | POST | public (needs `x-server-key`) | json body |
-| `member/send-link` | POST | public (needs `x-server-key`) | json body |
-| `claims/submit` | POST | public |  |
-| `claims/confirm` | POST | public |  |
+| `service/config` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/person` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/organisation` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/organisations` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/entry-owner` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/timeline` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/organisation/create` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/organisation/update` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/person/ensure` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/link` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/activity` | POST | public (needs `x-crm-service-key`) | json body |
+| `service/record` | POST | public (needs `x-crm-service-key`) | json body |
 | `privacy/download` | GET | public | raw response |
 | `organisations/list` | POST | `content:edit_any` |  |
 | `organisations/get` | POST | `content:edit_any` |  |
@@ -1141,13 +1037,10 @@ Served at `/_emdash/api/plugins/crm/<route>`. Public routes need no EmDash sessi
 | `organisations/update` | POST | `content:edit_any` |  |
 | `people/find` | POST | `content:edit_any` |  |
 | `people/update` | POST | `content:edit_any` |  |
-| `memberships/record` | POST | `content:edit_any` |  |
-| `memberships/pay` | POST | `content:edit_any` |  |
 | `activities/add` | POST | `content:edit_any` |  |
 | `tasks/list` | POST | `content:edit_any` |  |
 | `tasks/create` | POST | `content:edit_any` |  |
 | `tasks/complete` | POST | `content:edit_any` |  |
-| `claims/decide` | POST | `content:edit_any` |  |
 | `privacy/export` | POST | `users:manage` |  |
 | `privacy/erase` | POST | `users:manage` |  |
 | `admin` | POST | `content:edit_any` |  |
@@ -1171,7 +1064,7 @@ Route `organisations/list`; needs `content:edit_any`.
 
 ### `crm_organisation_get`
 
-Read one organisation with its people and roles, membership terms and recent timeline.
+Read one organisation with its people and roles, active plans and recent timeline.
 
 Route `organisations/get`; needs `content:edit_any`.
 
@@ -1243,23 +1136,6 @@ Route `activities/add`; needs `content:edit_any`.
 | `kind` | "note" \| "call" \| "email" \| "meeting" |  |  |
 | `visibleToMember` | boolean |  |  |
 
-### `crm_membership_record`
-
-Record a membership term for an organisation or person (paid or awaiting payment).
-
-Route `memberships/record`; needs `content:edit_any`; **destructive**.
-
-| Input | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `memberType` | "organisation" \| "person" | yes | default "organisation" |
-| `memberId` | string | yes | min length 1, max length 40 |
-| `plan` | string | yes | min length 1, max length 60 |
-| `scope` | string | yes | max length 60, default "" |
-| `startsOn` | string |  |  |
-| `amount` | number |  | ≥ 0, ≤ 1000000 |
-| `invoiceRef` | string |  | max length 80 |
-| `paid` | boolean |  |  |
-
 ### `crm_tasks_list`
 
 List open follow-up tasks, optionally only mine.
@@ -1285,260 +1161,289 @@ Route `tasks/create`; needs `content:edit_any`.
 | `assignee` | string \| null |  |  |
 | `dueOn` | string | yes |  |
 
-### `crm_claim_decide`
+## Site helpers
 
-Approve, hold or reject a verified claim (rejection needs a reason, sent to the claimant).
+_None._
 
-Route `claims/decide`; needs `content:edit_any`; **destructive**.
+---
+
+<!-- plugins/memberships/README.md -->
+
+# Memberships for EmDash
+
+
+**Membership terms, renewal reminders and lapses for the organisations and people in the Cherwell CRM plugin.**
+
+Memberships was split out of [`@cherwell/emdash-crm`](../crm). The CRM holds organisations, people and their roles. Memberships holds the terms, and reaches the CRM over its [service API](../../docs/crm-service.md) for everything else.
+
+- **Terms for organisations or people,** with a plan, an optional scope (a site, a branch, a programme), dates, an amount and an invoice reference.
+- **Renewals that keep the current year.** An unpaid renewal waits as "awaiting payment" beside the active term. Marking it paid activates it and ends earlier active or lapsed terms for the same member and scope.
+- **Reminders** at the days before renewal you set, to an organisation's billing contacts, else its primary contacts (three at most), or to an individual member.
+- **Lapses** after the grace period. An organisation with no active plan left is marked lapsed in the CRM.
+- **Plans in the CRM.** After a term is paid, lapses or ends, the organisation's active plans go to the CRM, so its member pass and pages can show them.
+- **Admin:** a **Renewals** page, an **Import terms** page, a **Membership emails** page and a **Memberships** dashboard widget, under the CRM group.
+
+## Documentation
+
+- [Overview](docs/overview.md): what it does and who it is for
+- [Installation](docs/install.md): the CRM, the shared key and settings
+- [FAQ](docs/faq.md): reminders, outages, imports, webhooks
+- [Reference](docs/reference.md): generated list of settings, routes and MCP tools
+- [Security](docs/security.md): generated list of capabilities
+- [llms.txt](llms.txt): a summary for AI agents
+
+## Install
+
+```sh
+npm install @cherwell/emdash-crm @cherwell/emdash-memberships
+```
+
+```ts
+// astro.config.mjs
+import crm from "@cherwell/emdash-crm";
+import memberships from "@cherwell/emdash-memberships";
+emdash({ plugins: [crm, memberships] });
+```
+
+Both run in-process or sandboxed.
+
+### The service key
+
+Memberships calls `POST {site}/_emdash/api/plugins/crm/service/<name>` with the header `x-crm-service-key`. Enter the same long random value as **Service key** in the CRM's settings and **CRM service key** here. Without a key on either side, every call is refused and the Renewals page says so.
+
+On Cloudflare Workers, a Worker that fetches its own custom domain needs the `global_fetch_strictly_public` compatibility flag.
+
+## Settings
+
+| Setting | Key | Default | What it does |
+|---|---|---|---|
+| CRM service key | `crmKey` | none | Secret. The same value as the CRM's **Service key**. |
+| Membership plans | `plans` | `standard` | Comma-separated, lowest first. |
+| What a membership can cover | `scopes` | none | Comma-separated. When set, every term needs one. |
+| Currency | `currency` | `GBP` | ISO code for amounts. |
+| Membership term | `termMonths` | 12 | 1 to 60 months. |
+| Renewal reminders | `reminderDays` | `60,30,7,0` | Days before renewal. |
+| Grace period | `graceDays` | 30 | Days after renewal before an unpaid term lapses (0 to 180). |
+| Time zone | `timeZone` | `UTC` | IANA name, for what day it is. |
+| Signature | `senderName` | none | At the end of reminders. |
+| Reply-to | `replyTo` | none | For reminders. |
+| Extra paragraph | `reminderNote` | none | In every reminder, such as how to pay. |
+| Host calls per background run | `callBudget` | 28 | Raise it when running in-process, so batches finish sooner. |
+
+## How a term moves
+
+| Status | Meaning |
+|---|---|
+| `pending` | Recorded, awaiting payment. No reminders. |
+| `active` | Paid. Reminders go out at the set days. |
+| `lapsed` | Not renewed within the grace period. |
+| `cancelled` | Ended by staff, or replaced by a paid renewal. |
+
+A reminder that's late (the hourly run missed some thresholds) is sent once, and one after the renewal date says the renewal is overdue.
+
+## What it asks the CRM
+
+Each call is one host call, inside the 28-call budget of a sandboxed run.
+
+| When | Service route |
+|---|---|
+| Recording a term | `organisation` or `person`, to check the member and read its name |
+| A reminder | `config` (for the billing role, once a run), then `organisation` with `people` or `person` |
+| A term paid, lapsed or ended | `organisation/update` with `plans`; on payment `status: "active"` from prospect or lapsed; on a lapse with no plan left, `status: "lapsed"` from active |
+| Membership activated, lapsed, reminder sent | `activity`, a line on the organisation's timeline |
+| Every change | `record`, for the CRM's audit trail and webhooks |
+| Record a term in the admin | `organisations`, a name-prefix search |
+
+If the CRM can't be reached or refuses the key:
+
+- recording a term is refused with `UNAVAILABLE` or `FORBIDDEN`
+- an hourly run stops early, leaves the rest for next hour, and the Renewals page shows the error
+- an imported row stays queued
+- a plan update the CRM missed is kept and sent on the next hourly run
+- timeline lines and audit records that fail are logged and skipped
+
+## The reminder email
+
+The renewal reminder is a template you can rewrite on the **Membership emails** page (administrators only), with the layout around it, a test send and a way back to the default. See [Email templates](../../docs/emails.md). It can use `{{name}}`, `{{member}}`, `{{plan}}`, `{{scope}}`, `{{renewsOn}}`, `{{amount}}`, `{{note}}` and `{{sender}}`. Exactly one of `{{daysLeft}}`, `{{dueToday}}` and `{{overdue}}` is set, so `{{#overdue}}…{{/overdue}}` words an overdue reminder differently. The **Extra paragraph** and **Signature** settings fill `{{note}}` and `{{sender}}`.
+
+The template is read once a run, so it adds two host calls to a run that sends a reminder.
+
+## Import
+
+**Import terms** takes CSV with a header row: `org_id`, `plan`, `scope`, `starts_on` (YYYY-MM-DD, default today), `paid` (`yes`, `true` or `1`), `amount` and `invoice_ref`. Rows are processed by the minute cron, one or more a minute within the call budget. A row is skipped when the organisation already has a pending or active term for that scope.
+
+## API
+
+Routes are under `/_emdash/api/plugins/memberships/` and need an editor's session or an API token. Every response is `{ ok: true, … }` or `{ ok: false, error: CODE }`.
+
+| Route | Input | Returns |
+|---|---|---|
+| `terms/list` | `memberId?`, `status?`, `cursor?`, `limit?` | `terms`, `cursor` |
+| `terms/record` | `memberType?` (`organisation` or `person`), `memberId`, `plan`, `scope?`, `startsOn?`, `amount?`, `invoiceRef?`, `paid?` | `id` |
+| `terms/pay` | `id`, `paidOn?` | |
+| `terms/cancel` | `id` | |
+| `fleet/waiting` | none (GET or POST) | `groups`: the five oldest unpaid terms and the count, for a staff console |
+
+Error codes: `NOT_FOUND`, `NOT_PENDING`, `PLAN_UNKNOWN`, `SCOPE_UNKNOWN`, `SCOPE_REQUIRED`, `UNAVAILABLE`, `FORBIDDEN`, `INVALID_INPUT`, `INTERNAL`.
+
+### MCP tools
+
+- **Read:** `memberships_terms_list`
+- **Write:** `memberships_term_record`, `memberships_term_pay`
+
+### Webhooks
+
+Events go out through the CRM's webhooks, with the CRM's audit trail: `memberships.term.created`, `memberships.term.activated`, `memberships.term.lapsed` and `memberships.term.cancelled`.
+
+## Privacy
+
+Memberships keeps each term with the member's CRM id and name. Reminder addresses are read from the CRM when a reminder goes out and aren't stored. The CRM's data export and erasure cover only what the CRM holds: when you erase a person who was an individual member, end their terms here as well.
+
+## Development
+
+```sh
+pnpm --filter @cherwell/emdash-memberships validate
+pnpm --filter @cherwell/emdash-memberships typecheck
+pnpm --filter @cherwell/emdash-memberships test
+pnpm --filter @cherwell/emdash-memberships coverage
+pnpm --filter @cherwell/emdash-memberships build
+```
+
+Unit tests answer the CRM's service routes from an in-memory fake (`fakeCrm` in `tests/unit/helpers.ts`).
+
+## Licence
+
+MIT © Cherwell Studio
+
+<!-- plugins/memberships/docs/reference.md -->
+
+# Memberships: reference
+
+Exact facts about `@cherwell/emdash-memberships` 0.1.0 (registry slug `memberships`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/memberships/README.md).
+
+## Package
+
+| Import | What it is |
+| --- | --- |
+| `@cherwell/emdash-memberships` | The plugin descriptor: pass it to `sandboxed` (or `plugins`) in `emdash()` in astro.config. |
+| `@cherwell/emdash-memberships/sandbox` | The plugin's runtime bundle (what the sandbox loads). |
+
+Requires EmDash `>=1.0.0`. Licence: MIT.
+
+## Capabilities
+
+What the plugin asks permission for when you install it, and why.
+
+| Capability | Why |
+| --- | --- |
+| `email:send` |  |
+| `network:request:unrestricted` |  |
+
+No fixed host allow-list (`allowedHosts` is empty).
+
+## Settings
+
+Set under **Admin ▸ Plugins ▸ Memberships ▸ Settings**. Keys are what the API and `ctx.kv` use.
+
+| Key | Type | Default | Label |
+| --- | --- | --- | --- |
+| `crmKey` | secret |  | CRM service key: the same value as the CRM's Service key |
+| `plans` | string | `standard` | Membership plans, lowest first (comma-separated) |
+| `scopes` | string |  | What a membership can cover (comma-separated, e.g. site keys); leave empty if one membership covers everything |
+| `currency` | string | `GBP` | Currency (ISO code) |
+| `termMonths` | number (1–60) | `12` | Membership term (months) |
+| `reminderDays` | string | `60,30,7,0` | Renewal reminders, days before (comma-separated) |
+| `graceDays` | number (0–180) | `30` | Days after renewal before an unpaid membership lapses |
+| `timeZone` | string | `UTC` | Time zone for renewal dates (IANA name, e.g. Europe/London) |
+| `senderName` | string |  | Signature at the end of reminders |
+| `replyTo` | email |  | Reply-to address for reminders |
+| `reminderNote` | string |  | Extra paragraph in renewal reminders (e.g. how to pay) |
+| `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process) |
+
+## Storage
+
+Plugin-owned collections (EmDash plugin storage), with their indexes.
+
+| Collection | Indexes | Unique |
+| --- | --- | --- |
+| `memberships` | `memberId`, `status`, `scope`, `renewsOn`, `nextReminderOn`, `status+renewsOn`, `status+nextReminderOn` |  |
+
+## Admin pages
+
+| Path | Label | Group |
+| --- | --- | --- |
+| `/renewals` | Renewals | CRM |
+| `/import` | Import terms | CRM |
+| `/emails` | Membership emails | CRM |
+
+Dashboard widgets: Memberships (`overview`, half).
+
+## Hooks
+
+- `plugin:activate`
+- `cron`
+
+## Routes
+
+Served at `/_emdash/api/plugins/memberships/<route>`. Public routes need no EmDash session; the others need the permission shown.
+
+| Route | Methods | Access | Notes |
+| --- | --- | --- | --- |
+| `terms/list` | POST | `content:edit_any` |  |
+| `terms/record` | POST | `content:edit_any` |  |
+| `terms/pay` | POST | `content:edit_any` |  |
+| `terms/cancel` | POST | `content:edit_any` |  |
+| `fleet/waiting` | GET, POST | `content:edit_any` |  |
+| `admin` | POST | `content:edit_any` |  |
+
+## MCP tools
+
+Available to AI agents through EmDash's MCP server, with the same permissions as the route each calls.
+
+### `memberships_terms_list`
+
+List membership terms for one CRM organisation or person (memberId), or by status, newest renewal first, with cursor paging.
+
+Route `terms/list`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `memberId` | string |  | min length 1, max length 40 |
+| `status` | "pending" \| "active" \| "lapsed" \| "cancelled" |  |  |
+| `cursor` | string |  | max length 500 |
+| `limit` | integer |  | ≥ 1, ≤ 100 |
+
+### `memberships_term_record`
+
+Record a membership term for a CRM organisation or person, awaiting payment or already paid.
+
+Route `terms/record`; needs `content:edit_any`; **destructive**.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `memberType` | "organisation" \| "person" | yes | default "organisation" |
+| `memberId` | string | yes | min length 1, max length 40 |
+| `plan` | string | yes | min length 1, max length 60 |
+| `scope` | string | yes | max length 60, default "" |
+| `startsOn` | string |  |  |
+| `amount` | number |  | ≥ 0, ≤ 1000000 |
+| `invoiceRef` | string |  | max length 80 |
+| `paid` | boolean |  |  |
+
+### `memberships_term_pay`
+
+Mark a term awaiting payment as paid: it becomes active and earlier terms for the same member and scope end.
+
+Route `terms/pay`; needs `content:edit_any`; **destructive**.
 
 | Input | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `id` | string | yes | min length 1, max length 40 |
-| `decision` | "approve" \| "reject" \| "hold" | yes |  |
-| `reason` | string |  | max length 1000 |
+| `paidOn` | string |  |  |
 
 ## Site helpers
 
-Type declarations of the site helpers, as published. Import them from the paths shown.
-
-### `@cherwell/emdash-crm/assertion`
-
-```ts
-//#region src/assertion.d.ts
-/**
- * A member pass: a short-lived, signed statement from the CRM of who the
- * caller is in one organisation. Other plugins can't read CRM storage, so a
- * portal plugin that shares the key verifies this instead of asking.
- *
- *   base64url(JSON payload) + "." + base64url(HMAC-SHA256(payload, key))
- *
- * Web Crypto only, so it runs in a sandbox isolate.
- */
-interface MemberPass {
-  /** Always "crm-member": a pass made for one purpose can't be replayed for another. */
-  aud: "crm-member";
-  /** Format version. */
-  v: 1;
-  /** Caller's email, as EmDash authenticated it. */
-  sub: string;
-  org: string;
-  orgName: string;
-  role: string;
-  perms: string[];
-  /** Active plan per scope ("" when scopes aren't used). */
-  plans: Record<string, string>;
-  /** Content entries the organisation runs, as "collection:id". */
-  entries: string[];
-  /** Who gets notifications for those entries (e.g. enquiries). */
-  notify: string[];
-  /** Issued and expiry times, seconds since epoch. */
-  iat: number;
-  exp: number;
-}
-declare function signPass(pass: MemberPass, key: string): Promise<string>;
-/** The pass, or null when the signature, shape or expiry is wrong. */
-declare function verifyPass(token: string, key: string, now?: number): Promise<MemberPass | null>;
-//#endregion
-export { MemberPass, signPass, verifyPass };
-```
-
-### `@cherwell/emdash-crm/astro`
-
-```ts
-//#region src/astro.d.ts
-/**
- * Site side of CRM and Memberships: claim forms, the claim confirm page,
- * members sign-in, and a typed client for members-area pages.
- *
- *   import { crmClient, submitClaim, confirmClaim, sendSignInLink, finishSignIn } from "@cherwell/emdash-crm/astro";
- *
- * Everything calls the plugin in-process through EmDash's own handlers, so
- * route permissions are enforced as for any request.
- */
-interface Handlers {
-  handlePluginApiRoute?: (id: string, method: string, path: string, req: Request, user?: unknown) => Promise<{
-    data?: unknown;
-    error?: {
-      code: string;
-    };
-  }>;
-  handlePublicPluginApiRoute?: (id: string, method: string, path: string, req: Request) => Promise<{
-    data?: unknown;
-  }>;
-}
-interface AstroLike {
-  request: Request;
-  url: URL;
-  locals: {
-    emdash?: Handlers;
-    user?: {
-      id: string;
-      email: string;
-      name: string | null;
-      role: number;
-    };
-  } & Record<string, unknown>;
-  clientAddress?: string;
-}
-type Result<T> = ({
-  ok: true;
-} & T) | {
-  ok: false;
-  error: string;
-  fields?: Record<string, string>;
-};
-/** A typed client for members-area pages, acting as the signed-in user. */
-declare function crmClient(ctx: AstroLike): {
-  me: () => Promise<Result<{
-    known: boolean;
-    person?: {
-      name: string;
-      email: string;
-    };
-    orgs: MemberOrg[];
-  }>>;
-  organisation: (orgId: string) => Promise<Result<MemberOrgDetail>>;
-  updateOrganisation: (input: {
-    orgId: string;
-    email?: string;
-    phone?: string;
-    website?: string;
-    notifyEmails?: string[];
-  }) => Promise<Result<object>>;
-  invite: (input: {
-    orgId: string;
-    email: string;
-    name?: string;
-    role: string;
-    jobTitle?: string;
-  }) => Promise<Result<{
-    email: string;
-  }>>;
-  changeRole: (input: {
-    orgId: string;
-    personId: string;
-    role?: string;
-    remove?: boolean;
-  }) => Promise<Result<object>>;
-  contactTeam: (orgId: string, message: string) => Promise<Result<object>>;
-};
-interface MemberOrg {
-  orgId: string;
-  orgName: string;
-  role: string;
-  perms: string[];
-  plans: Record<string, string>;
-  entries: string[];
-  /** Signed member pass for plugins that trust the CRM. */
-  pass: string | null;
-}
-interface MemberOrgDetail {
-  organisation: {
-    id: string;
-    name: string;
-    email: string | null;
-    phone: string | null;
-    website: string | null;
-    entries: string[];
-    notifyEmails: string[];
-  };
-  you: {
-    role: string;
-    perms: string[];
-  };
-  people: Array<{
-    personId: string;
-    name: string;
-    email: string;
-    role: string;
-    jobTitle: string | null;
-    primary: boolean;
-  }>;
-  memberships: Array<{
-    plan: string;
-    scope: string;
-    status: string;
-    startsOn: string;
-    renewsOn: string;
-  }>;
-  timeline: Array<{
-    kind: string;
-    text: string;
-    by: string | null;
-    at: string;
-  }>;
-}
-/** Send a claim from a site form (FormData or a plain object). Always answers the same way. */
-declare function submitClaim(ctx: AstroLike, form: FormData | Record<string, unknown>, entry: string, scope?: string): Promise<Result<object>>;
-/**
- * The page the confirmation email links to should show a button that posts
- * the token back; call this on that POST. (Confirming on GET would let mail
- * scanners confirm claims for people.)
- */
-declare function confirmClaim(ctx: AstroLike, token: string): Promise<Result<{
-  status: string;
-}>>;
-/**
- * Members sign-in: if the CRM knows this address, make sure there's an
- * EmDash account for it (Subscriber role) and have the CRM email a magic
- * link that lands on `next`. Signed-out visitors get a public-only runtime
- * in EmDash, so the site passes in an auth adapter on its own database:
- *
- *   import { createKyselyAdapter } from "@emdash-cms/auth/adapters/kysely";
- *   import { createMagicLinkUrl } from "@emdash-cms/auth";
- *   await sendSignInLink(Astro, { key: env.CRM_KEY, adapter: createKyselyAdapter(db), createMagicLinkUrl, email, next: "/members", confirmPath: "/members/login/confirm" });
- *
- * Give `confirmPath` so members never see EmDash's admin sign-in screen: the
- * link then opens that page of the site with `token` and `next`, and the page
- * finishes the sign-in with `finishSignIn` when the member presses a button.
- * Without it, the link is EmDash's own, which confirms on the admin screen.
- */
-declare function sendSignInLink(ctx: AstroLike, opts: {
-  key: string;
-  email: string;
-  next?: string;
-  siteName?: string; /** The site's own page that finishes signing in, e.g. "/members/login/confirm". */
-  confirmPath?: string;
-  adapter: {
-    getUserByEmail(email: string): Promise<{
-      id: string;
-      email: string;
-    } | null>;
-    createUser(u: Record<string, unknown>): Promise<{
-      id: string;
-      email: string;
-    }>;
-  };
-  createMagicLinkUrl: (adapter: never, user: {
-    id: string;
-    email: string;
-  }, baseUrl: string) => Promise<string>;
-}): Promise<void>;
-/**
- * The other half of `confirmPath`: on the site's confirm page, when the member
- * presses Continue (a POST, so mail scanners that open every link can't use
- * up the single-use token), verify the token and start their EmDash session.
- * Answers false for a wrong, used or expired link.
- *
- *   import { verifyMagicLink } from "@emdash-cms/auth";
- *   if (Astro.request.method === "POST" && (await finishSignIn(Astro, { token, adapter, verifyMagicLink }))) return Astro.redirect(next, 303);
- */
-declare function finishSignIn(ctx: {
-  session?: {
-    set(key: "user", value: {
-      id: string;
-    }): void;
-  };
-}, opts: {
-  token: string;
-  adapter: unknown;
-  verifyMagicLink: (adapter: never, token: string) => Promise<{
-    id: string;
-  }>;
-}): Promise<boolean>;
-//#endregion
-export { AstroLike, MemberOrg, MemberOrgDetail, confirmClaim, crmClient, finishSignIn, sendSignInLink, submitClaim };
-```
+_None._
 
 ---
 
@@ -1638,6 +1543,10 @@ const prefs = await nl.preferences();
 The preference form posts `s` and `k` (from the link), `topics` (checkboxes, plus a hidden `topicsShown` so clearing every box counts), `frequency` (`all` or `digest`), `pauseDays`, and `unsubscribe`.
 
 Set the paths in settings if yours differ (**Confirm page**, **Preference centre page**); emailed links use them. After signing up, `subscribeFromForm()` redirects to the form's `next` field, else the `thanks` option of `newsletter(ctx, { thanks })`, else the **Thanks page** setting (`thanksPath`, default `/newsletter/thanks`). The `subscribe` route returns that setting as `thanks`, so this costs no extra call. If the signup was refused (a malformed address, a failed Turnstile check), the redirect adds `?error=<CODE>` so the page can say so. Only paths on your own site are followed.
+
+## Email templates
+
+The confirmation email and the frame around every campaign (the footer with your sender name, postal address and the link to change or stop) are templates you can rewrite on the plugin's **Emails** screen, with the layout around them. See [Email templates](../../docs/emails.md). The older `confirmSubject` and `confirmEmail` settings still work; what you save on the Emails screen wins over them.
 
 ## Bounces
 
@@ -1789,6 +1698,7 @@ Plugin-owned collections (EmDash plugin storage), with their indexes.
 | `/subscribers` | Subscribers | Newsletter |
 | `/digest` | Digest | Newsletter |
 | `/privacy` | Data requests | Newsletter |
+| `/emails` | Emails | Newsletter |
 | `/webhooks` | Webhooks | Newsletter |
 | `/audit` | Audit trail | Newsletter |
 
@@ -2296,9 +2206,9 @@ _None._
 
 | Path | Label | Group |
 | --- | --- | --- |
-| `/reports` | Analytics | Analytics |
+| `/reports` | Plausible Analytics | Plausible |
 
-Dashboard widgets: Visitors (`visitors`, third).
+Dashboard widgets: Plausible visitors (`visitors`, third).
 
 ## Hooks
 

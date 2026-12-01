@@ -29,6 +29,10 @@ export interface Organisation {
 	entries: string[];
 	/** Where notifications for its entries go; empty means its people with the notify permission. */
 	notifyEmails: string[];
+	/** Active plan per scope ("" when scopes aren't used), kept up to date by the Memberships plugin. */
+	plans?: Record<string, string>;
+	/** When each active plan renews (YYYY-MM-DD), per scope, also from Memberships. */
+	renewals?: Record<string, string>;
 	custom: Record<string, unknown>;
 	createdAt: string;
 	updatedAt: string;
@@ -66,28 +70,6 @@ export interface Link {
 	until: string | null;
 }
 
-export type MembershipStatus = "pending" | "active" | "lapsed" | "cancelled";
-
-/** A membership term for an organisation or an individual. */
-export interface Membership {
-	memberType: "organisation" | "person";
-	memberId: string;
-	/** Optional: what the membership covers (a site, a branch, a programme). "" when unused. */
-	scope: string;
-	plan: string;
-	status: MembershipStatus;
-	startsOn: string;
-	renewsOn: string;
-	amountMinor: number;
-	currency: string;
-	invoiceRef: string | null;
-	paidOn: string | null;
-	/** The next day a renewal reminder is due; "9999-12-31" when none are left. */
-	nextReminderOn: string;
-	remindersSent: number[];
-	createdAt: string;
-}
-
 export interface Activity {
 	orgId: string;
 	kind: "note" | "call" | "email" | "meeting" | "system" | "member";
@@ -111,99 +93,40 @@ export interface Task {
 	doneAt: string | null;
 }
 
-export type ClaimStatus = "pending" | "verified" | "held" | "approved" | "rejected" | "withdrawn";
-
-export interface Claim {
-	entryRef: string;
-	entryTitle: string;
-	scope: string;
-	orgId: string | null;
-	name: string;
-	email: string;
-	jobTitle: string | null;
-	message: string | null;
-	status: ClaimStatus;
-	/** SHA-256 of the confirmation token: the token itself is never stored. */
-	tokenHash: string;
-	score: number;
-	signals: string[];
-	reason: string | null;
-	createdAt: string;
-	verifiedAt: string | null;
-	decidedAt: string | null;
-	decidedBy: string | null;
-}
-
 export function stores(ctx: PluginContext) {
 	const s = ctx.storage as Record<string, StorageCollection<unknown>>;
 	return {
 		orgs: s.organisations as StorageCollection<Organisation>,
 		people: s.people as StorageCollection<Person>,
 		links: s.links as StorageCollection<Link>,
-		memberships: s.memberships as StorageCollection<Membership>,
 		activities: s.activities as StorageCollection<Activity>,
 		tasks: s.tasks as StorageCollection<Task>,
-		claims: s.claims as StorageCollection<Claim>,
 	};
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────
 
 export const SETTINGS = {
-	plans: "standard",
-	scopes: "",
-	currency: "GBP",
-	termMonths: 12,
 	roles: "",
 	ownerRole: "owner",
 	billingRole: "billing",
 	notifyPermission: "notify",
-	reminderDays: "60,30,7,0",
-	graceDays: 30,
-	senderName: "",
-	replyTo: "",
-	membersUrl: "/members/sign-in",
-	memberHosts: "",
-	claimCollections: "",
-	claimAutoApprove: 0,
-	freeMailDomains: "gmail.com,googlemail.com,hotmail.com,hotmail.co.uk,outlook.com,live.com,live.co.uk,yahoo.com,yahoo.co.uk,icloud.com,me.com,aol.com,btinternet.com,proton.me,protonmail.com,gmx.com",
-	passKey: "",
-	serverKey: "",
+	contactRole: "contact",
+	serviceKey: "",
 	webhookSecret: "",
-	turnstileSecret: "",
 	callBudget: 28,
 	auditDays: 730,
-	claimDays: 365,
 	orgFields: "",
 	personFields: "",
 	timeZone: "UTC",
-	contactRole: "contact",
-	reminderNote: "",
-	claimConfirmUrl: "/claim/confirm",
-	claimLinkDays: 7,
-	claimIpLimit: 20,
-	passMinutes: 15,
-	signInMinutes: 15,
-	inviteLimit: 20,
-	contactLimit: 10,
 	deliveryDays: 30,
 };
 export type Settings = typeof SETTINGS;
 
 /** Ranges for number settings, as in the manifest: an out-of-range stored value is clamped, never trusted. */
 const RANGES: Partial<Record<keyof Settings, [number, number]>> = {
-	termMonths: [1, 60],
-	graceDays: [0, 180],
-	claimAutoApprove: [0, 300],
 	callBudget: [10, 10_000],
 	auditDays: [30, 3650],
-	claimDays: [30, 3650],
-	claimLinkDays: [1, 30],
-	claimIpLimit: [1, 1000],
-	passMinutes: [1, 1440],
-	signInMinutes: [1, 1440],
-	inviteLimit: [1, 1000],
-	contactLimit: [1, 1000],
 	deliveryDays: [1, 365],
 };
 
@@ -214,12 +137,9 @@ export async function settings(ctx: PluginContext): Promise<Settings> {
 		(s as Record<string, unknown>)[k] = Math.min(max, Math.max(min, Math.round(s[k] as number)));
 	}
 	if (!validTimeZone(s.timeZone)) s.timeZone = "UTC";
-	if (!s.claimConfirmUrl.startsWith("/") && !/^https:\/\//.test(s.claimConfirmUrl)) s.claimConfirmUrl = SETTINGS.claimConfirmUrl;
 	return s;
 }
 
-export const plansOf = (s: Settings) => list(s.plans);
-export const scopesOf = (s: Settings) => list(s.scopes);
 /** Custom field definitions; malformed JSON or definitions are dropped rather than breaking every save. */
 export const orgFieldDefs = (s: Settings): FieldDef[] => fieldDefs(s.orgFields);
 export const personFieldDefs = (s: Settings): FieldDef[] => fieldDefs(s.personFields);
@@ -289,18 +209,6 @@ export function addDays(day: string, n: number): string {
 	d.setUTCDate(d.getUTCDate() + n);
 	return today(d);
 }
-
-export function addMonths(day: string, n: number): string {
-	const d = new Date(`${day}T00:00:00Z`);
-	const want = d.getUTCDate();
-	d.setUTCDate(1);
-	d.setUTCMonth(d.getUTCMonth() + n);
-	const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-	d.setUTCDate(Math.min(want, last));
-	return today(d);
-}
-
-export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 export const nameKey = (s: string) => s.normalize("NFKC").trim().toLowerCase();
 export const NEVER = "9999-12-31";

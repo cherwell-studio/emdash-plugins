@@ -1,19 +1,17 @@
 import type { PluginContext } from "emdash/plugin";
 
 import { Refusal, budgetOf, parseCsv } from "@cherwell/emdash-kit";
-import { type Settings, plansOf, rankOf, stores } from "./model";
-import { recordTerm } from "./memberships";
+import { type Settings, rankOf, stores } from "./model";
 import { OrgInput, addToOrganisation, createOrganisation, ensurePerson, linkOf, updateOrganisation } from "./records";
 
 /**
  * CSV import as a background queue, a few rows per run inside the call
  * budget. Rows match an existing organisation by `id` or by exact email;
- * anything else is new. A membership column only records a term when the
- * organisation has none for that scope already, so importing twice never
- * restarts anyone's year.
+ * anything else is new. Membership terms are imported by the Memberships
+ * plugin, not here.
  *
  * Columns: id, name, status, email, phone, website, line1, town, postcode,
- * country, tags (; separated), entry, plan, scope, starts_on, paid,
+ * country, tags (; separated), entry,
  * contact_name, contact_email, contact_role, contact_job_title,
  * and custom_<key> for custom fields.
  */
@@ -29,9 +27,9 @@ interface Queue {
 }
 
 const KEY = "import:queue";
-/** Each row runs as up to three steps, with what each costs at most in host calls. */
-type Step = "org" | "contact" | "plan";
-const COST: Record<Step, number> = { org: 9, contact: 8, plan: 15 };
+/** Each row runs as up to two steps, with what each costs at most in host calls. */
+type Step = "org" | "contact";
+const COST: Record<Step, number> = { org: 9, contact: 8 };
 
 export async function enqueue(ctx: PluginContext, csv: string, actor: string) {
 	// Columns starting "_" are the queue's own bookkeeping: a file mustn't be able to set them.
@@ -75,16 +73,8 @@ async function contactStep(ctx: PluginContext, s: Settings, r: Record<string, st
 	const role = r.contact_role && rankOf(s, r.contact_role) !== Number.MAX_SAFE_INTEGER ? r.contact_role : s.contactRole;
 	const email = r.contact_email!.toLowerCase();
 	if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Refusal("INVALID_INPUT");
-	const person = await ensurePerson(ctx, s, { email, name: r.contact_name || undefined }, actor, true);
+	const person = await ensurePerson(ctx, s, { email, name: r.contact_name || undefined }, actor);
 	if (!(await linkOf(ctx, orgId, person.id))) await addToOrganisation(ctx, orgId, person.id, { role, jobTitle: r.contact_job_title || null, primary: true }, actor);
-}
-
-async function planStep(ctx: PluginContext, s: Settings, r: Record<string, string>, orgId: string, actor: string) {
-	if (!plansOf(s).includes(r.plan!)) throw new Refusal("PLAN_UNKNOWN");
-	const scope = r.scope ?? "";
-	const existing = await stores(ctx).memberships.query({ where: { memberId: orgId }, limit: 20 });
-	if (existing.items.some((m) => m.data.scope === scope && ["pending", "active"].includes(m.data.status))) return;
-	await recordTerm(ctx, s, { memberType: "organisation", memberId: orgId, plan: r.plan!, scope, startsOn: /^\d{4}-\d{2}-\d{2}$/.test(r.starts_on ?? "") ? r.starts_on : undefined, paid: /^(yes|true|1)$/i.test(r.paid ?? "") }, actor);
 }
 
 export async function work(ctx: PluginContext, s: Settings) {
@@ -103,18 +93,15 @@ export async function work(ctx: PluginContext, s: Settings) {
 				// Follow-up steps go to the front, so a row finishes before the next starts.
 				const next: Array<Record<string, string>> = [];
 				if (row.contact_email) next.push({ ...row, _step: "contact", _orgId: orgId, _line: line });
-				if (row.plan) next.push({ ...row, _step: "plan", _orgId: orgId, _line: line });
 				queue.rows.unshift(...next);
 				if (!next.length) queue.done++;
 			} else {
-				if (step === "contact") await contactStep(ctx, s, row, row._orgId!, queue.actor);
-				else await planStep(ctx, s, row, row._orgId!, queue.actor);
-				const more = queue.rows[0]?._orgId === row._orgId && queue.rows[0]?._line === line;
-				if (!more) queue.done++;
+				// The contact is a row's last step.
+				await contactStep(ctx, s, row, row._orgId!, queue.actor);
+				queue.done++;
 			}
 		} catch (err) {
 			queue.skipped++;
-			if (step !== "org") queue.rows = queue.rows.filter((x) => !(x._orgId === row._orgId && x._line === line));
 			if (queue.errors.length < 30) queue.errors.push(`Row ${line}: ${err instanceof Refusal ? err.code : "INTERNAL"}`);
 		}
 		processed++;

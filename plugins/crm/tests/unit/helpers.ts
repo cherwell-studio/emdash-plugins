@@ -5,8 +5,7 @@ import plugin from "../../src/plugin";
 
 export { ADMIN, EDITOR, plugin };
 export const dir = new URL("../..", import.meta.url).pathname;
-export const PASS_KEY = "pass-key-0123456789abcdef";
-export const SERVER_KEY = "server-key-0123456789abcdef";
+export const SERVICE_KEY = "service-key-0123456789abcdef";
 export const BUDGET = 28;
 
 const open: TestContext[] = [];
@@ -21,21 +20,19 @@ afterEach(() => {
 export const listing = (id: string, data: Record<string, unknown> = {}, status = "published") => ({ id, slug: id, status, data: { title: `Listing ${id}`, ...data } });
 
 export async function setup(settings: Record<string, unknown> = {}, opts: Omit<TestContextOptions, "dir" | "settings"> = {}) {
-	const t = createTestContext({ dir, settings: { passKey: PASS_KEY, serverKey: SERVER_KEY, plans: "bronze,silver,gold", claimCollections: "listing", ...settings }, ...opts });
+	const t = createTestContext({ dir, settings: { serviceKey: SERVICE_KEY, ...settings }, ...opts });
 	open.push(t);
 	await runHook(t, plugin, "plugin:activate");
 	t.calls.reset();
 	return t;
 }
 
-export const member = (email: string, id = `u_${email}`) => ({ id, email, name: email.split("@")[0]!, role: 10 });
-
 /** A staff route as an editor, unless another user is given. */
 export const staff = (t: TestContext, route: string, input: unknown = {}, user: { id: string; email?: string; name?: string; role?: number } = EDITOR) => callRoute(t, plugin, route, input, { user });
-export const asMember = (t: TestContext, route: string, email: string, input: unknown = {}) => callRoute(t, plugin, route, input, { user: member(email) });
 export const pub = (t: TestContext, route: string, input: unknown = {}, o: { headers?: Record<string, string>; ip?: string } = {}) =>
 	callRoute(t, plugin, route, input, { headers: o.headers ?? {}, requestMeta: { ip: o.ip ?? "203.0.113.9", userAgent: "Mozilla/5.0", referer: null, geo: null } });
-export const keyed = (t: TestContext, route: string, input: unknown, key = SERVER_KEY) => pub(t, route, input, { headers: { "x-server-key": key } });
+/** A `service/*` route, as a plugin built on the CRM calls it: no user, the Service key in a header. */
+export const service = (t: TestContext, name: string, input: unknown = {}, key: string | null = SERVICE_KEY) => pub(t, `service/${name}`, input, { headers: key === null ? {} : { "x-crm-service-key": key } });
 
 /** The Block Kit admin route. */
 export const admin = (t: TestContext, interaction: Record<string, unknown>, user: { id: string; name?: string; role?: number } = EDITOR) => callRoute(t, plugin, "admin", interaction, { user: user as never });
@@ -63,4 +60,4 @@ export async function measured<T>(t: TestContext, fn: () => Promise<T>): Promise
 
 export const rows = <T = Record<string, any>>(t: TestContext, col: string) => t.storage[col]!.all() as Array<{ id: string; data: T }>;
 
-export const runCron = (t: TestContext, name: "minute" | "hourly" | "daily") => runHook(t, plugin, "cron", { name });
+export const runCron = (t: TestContext, name: "minute" | "daily") => runHook(t, plugin, "cron", { name });

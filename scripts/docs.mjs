@@ -160,7 +160,7 @@ function pluginLlms(p) {
 
 \`${p.pkg.name}\` is a sandboxed plugin for EmDash CMS (Astro, Cloudflare Workers). Registry slug: \`${p.slug}\`. MIT licence. Requires EmDash ${p.pkg.peerDependencies?.emdash ?? ""}.
 
-Install: Admin ▸ Plugins ▸ Browse in EmDash, or \`npm install ${p.pkg.name}\` and add it to \`emdash()\` in astro.config. The site helpers are imported from ${Object.keys(p.pkg.exports).filter((k) => ![".", "./sandbox"].includes(k)).map((k) => `\`${p.pkg.name}${k.slice(1)}\``).join(" and ") || "nowhere (none)"}.
+Install: Admin ▸ Plugins ▸ Browse in EmDash, or \`npm install ${p.pkg.name}\` and add it to \`emdash()\` in astro.config. ${((h) => (h ? `The site helpers are imported from ${h}.` : "It has no site helpers."))(Object.keys(p.pkg.exports).filter((k) => ![".", "./sandbox"].includes(k)).map((k) => `\`${p.pkg.name}${k.slice(1)}\``).join(" and "))}
 
 ## Docs
 

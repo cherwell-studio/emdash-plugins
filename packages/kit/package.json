@@ -1,9 +1,8 @@
 {
 	"name": "@cherwell/emdash-kit",
 	"version": "0.1.0",
-	"private": true,
 	"type": "module",
-	"description": "Shared, sandbox-safe building blocks for Cherwell Studio's EmDash plugins. Bundled into each plugin; not published.",
+	"description": "Shared, sandbox-safe building blocks for Cherwell Studio's EmDash plugins: results, call budget, audit trail, webhooks, guards, Block Kit screens, settings, CSV, i18n and plugin-to-plugin calls. A library, not a plugin: plugins bundle it at build time.",
 	"license": "MIT",
 	"scripts": {
 		"typecheck": "tsc --noEmit",
@@ -22,5 +21,22 @@
 	},
 	"exports": {
 		".": "./src/index.ts"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/cherwell-studio/emdash-plugins.git",
+		"directory": "packages/kit"
+	},
+	"files": [
+		"src"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"sideEffects": false,
+	"peerDependencies": {
+		"@emdash-cms/blocks": ">=1.6.0",
+		"emdash": ">=1.0.0",
+		"zod": ">=4.0.0"
 	}
 }

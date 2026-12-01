@@ -6,10 +6,10 @@ import { BUDGET, dir, measured, plugin, rows, runCron, setup, staff } from "./he
 afterEach(() => vi.useRealTimers());
 
 describe("activation and cron", () => {
-	it("schedules the three crons on activation", async () => {
+	it("schedules the two crons on activation", async () => {
 		const t = createTestContext({ dir });
 		await runHook(t, plugin, "plugin:activate");
-		expect([...t.cron.keys()].sort()).toEqual(["daily", "hourly", "minute"]);
+		expect([...t.cron.keys()].sort()).toEqual(["daily", "minute"]);
 		expect(t.kv.keys("kit:over:")).toEqual([]);
 	});
 
@@ -24,7 +24,7 @@ describe("activation and cron", () => {
 
 	it("still sweeps old KV buckets daily for installs that limited before the collection existed", async () => {
 		const t = await setup();
-		await t.kv.set("kit:rl:claim-ip:3600:abc:1", 3);
+		await t.kv.set("kit:rl:old:3600:abc:1", 3);
 		await runCron(t, "daily");
 		expect(t.kv.keys("kit:rl:")).toEqual([]);
 	});

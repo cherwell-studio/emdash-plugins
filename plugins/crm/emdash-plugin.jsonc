@@ -3,12 +3,12 @@
 
 	"slug": "crm",
 	"publisher": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
-	"name": "CRM and Memberships",
+	"name": "CRM",
 	"license": "MIT",
 	"author": { "name": "Cherwell Studio", "url": "https://cherwell.studio" },
 	"security": { "url": "https://github.com/cherwell-studio/emdash-plugins/security/advisories/new" },
-	"description": "Organisations, people, memberships and renewals, with listing claims and a members area your partners can sign in to.",
-	"keywords": ["crm", "memberships", "renewals", "members area", "directory"],
+	"description": "Organisations, people and their roles, with a timeline, tasks, imports, data requests and a service API for plugins that build on it.",
+	"keywords": ["crm", "organisations", "contacts", "directory", "partners"],
 	"repo": "https://github.com/cherwell-studio/emdash-plugins",
 
 	// The registry listing: long-form pages (each at most 2,000 characters) and images.
@@ -28,20 +28,17 @@
 	},
 
 	// Why each capability:
-	// - content:read: link organisations to the entries they run, and name an entry being claimed.
-	// - email:send: claim confirmations, approvals, renewal reminders and sign-in links.
-	// - network:request:unrestricted: webhooks to addresses you enter, and Turnstile checks.
-	"capabilities": ["content:read", "email:send", "network:request:unrestricted"],
+	// - content:read: link organisations to the entries they run, and show those entries' titles.
+	// - network:request:unrestricted: webhooks to addresses you enter.
+	"capabilities": ["content:read", "network:request:unrestricted"],
 	"allowedHosts": [],
 
 	"storage": {
 		"organisations": { "indexes": ["status", "nameKey", "email", "updatedAt", ["status", "nameKey"]] },
 		"people": { "indexes": ["nameKey", "createdAt"], "uniqueIndexes": ["email"] },
 		"links": { "indexes": ["orgId", "personId", "role"], "uniqueIndexes": ["key"] },
-		"memberships": { "indexes": ["memberId", "status", "scope", "renewsOn", "nextReminderOn", ["status", "renewsOn"], ["status", "nextReminderOn"]] },
 		"activities": { "indexes": ["orgId", "createdAt", ["orgId", "createdAt"]] },
 		"tasks": { "indexes": ["orgId", "personId", "assignee", "dueOn", "done", ["done", "dueOn"], ["done", "assignee"], ["orgId", "done"]] },
-		"claims": { "indexes": ["status", "entryRef", "email", "createdAt", ["entryRef", "status"], ["status", "createdAt"]], "uniqueIndexes": ["tokenHash"] },
 		"audit": { "indexes": ["at", "target", "actor", ["target", "at"]] },
 		"webhooks": { "indexes": ["createdAt"] },
 		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] },
@@ -51,8 +48,6 @@
 	"admin": {
 		"pages": [
 			{ "path": "/organisations", "label": "Organisations", "icon": "buildings", "group": "CRM" },
-			{ "path": "/renewals", "label": "Renewals", "icon": "calendar", "group": "CRM" },
-			{ "path": "/claims", "label": "Claims", "icon": "seal-check", "group": "CRM" },
 			{ "path": "/tasks", "label": "Tasks", "icon": "check-square", "group": "CRM" },
 			{ "path": "/import", "label": "Import", "icon": "upload", "group": "CRM" },
 			{ "path": "/privacy", "label": "Data requests", "icon": "shield-check", "group": "CRM" },
@@ -61,42 +56,18 @@
 		],
 		"widgets": [{ "id": "overview", "title": "CRM", "size": "half" }],
 		"settingsSchema": {
-			"plans": { "type": "string", "label": "Membership plans, lowest first (comma-separated)", "default": "standard" },
-			"scopes": { "type": "string", "label": "What a membership can cover (comma-separated, e.g. site keys); leave empty if one membership covers everything" },
-			"currency": { "type": "string", "label": "Currency (ISO code)", "default": "GBP" },
-			"termMonths": { "type": "number", "label": "Membership term (months)", "default": 12, "min": 1, "max": 60 },
 			"roles": { "type": "string", "label": "Roles and permissions as JSON, highest role first (see the README); empty uses the defaults", "multiline": true },
 			"ownerRole": { "type": "string", "label": "The role that owns an organisation", "default": "owner" },
-			"billingRole": { "type": "string", "label": "The role that gets renewal reminders", "default": "billing" },
+			"billingRole": { "type": "string", "label": "The role that gets renewal reminders (used by Memberships)", "default": "billing" },
 			"notifyPermission": { "type": "string", "label": "Permission that receives notifications about an organisation's entries", "default": "notify" },
-			"reminderDays": { "type": "string", "label": "Renewal reminders, days before (comma-separated)", "default": "60,30,7,0" },
-			"graceDays": { "type": "number", "label": "Days after renewal before an unpaid membership lapses", "default": 30, "min": 0, "max": 180 },
-			"senderName": { "type": "string", "label": "Signature at the end of emails" },
-			"replyTo": { "type": "email", "label": "Reply-to address for emails" },
-			"membersUrl": { "type": "string", "label": "Members area sign-in page", "default": "/members/sign-in" },
-			"memberHosts": { "type": "string", "label": "Other hosts sign-in links may point to (comma-separated, for multisite)" },
-			"claimCollections": { "type": "string", "label": "Collections people may claim (comma-separated); empty turns claims off" },
-			"claimAutoApprove": { "type": "number", "label": "Approve confirmed claims at this score (0 = never)", "default": 0, "min": 0, "max": 300 },
-			"freeMailDomains": { "type": "string", "label": "Free email domains (lower a claim's score)", "multiline": true },
-			"passKey": { "type": "secret", "label": "Member pass key (share with plugins that trust CRM members)" },
-			"serverKey": { "type": "secret", "label": "Server key (the site's CRM_KEY, for members sign-in)" },
-			"webhookSecret": { "type": "secret", "label": "Webhook signing secret" },
-			"turnstileSecret": { "type": "secret", "label": "Cloudflare Turnstile secret key (optional, protects the claim form)" },
-			"callBudget": { "type": "number", "label": "Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process)", "default": 28, "min": 10, "max": 10000 },
-			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 730, "min": 30, "max": 3650 },
-			"claimDays": { "type": "number", "label": "Keep decided claims for (days)", "default": 365, "min": 30, "max": 3650 },
+			"contactRole": { "type": "string", "label": "Role for people added without one (imports, staff)", "default": "contact" },
 			"orgFields": { "type": "string", "label": "Custom fields on organisations (JSON; see the README)", "multiline": true },
 			"personFields": { "type": "string", "label": "Custom fields on people (JSON; see the README)", "multiline": true },
-			"timeZone": { "type": "string", "label": "Time zone for renewal and due dates (IANA name, e.g. Europe/London)", "default": "UTC" },
-			"contactRole": { "type": "string", "label": "Role for people added without one (imports, staff)", "default": "contact" },
-			"reminderNote": { "type": "string", "label": "Extra paragraph in renewal reminders (e.g. how to pay)", "multiline": true },
-			"claimConfirmUrl": { "type": "string", "label": "Claim confirm page (path or https address)", "default": "/claim/confirm" },
-			"claimLinkDays": { "type": "number", "label": "Days a claim confirmation link works", "default": 7, "min": 1, "max": 30 },
-			"claimIpLimit": { "type": "number", "label": "Claims per hour from one IP address", "default": 20, "min": 1, "max": 1000 },
-			"passMinutes": { "type": "number", "label": "Member pass lifetime (minutes)", "default": 15, "min": 1, "max": 1440 },
-			"signInMinutes": { "type": "number", "label": "Sign-in link lifetime the email states (minutes; match your site)", "default": 15, "min": 1, "max": 1440 },
-			"inviteLimit": { "type": "number", "label": "Invitations per member per day", "default": 20, "min": 1, "max": 1000 },
-			"contactLimit": { "type": "number", "label": "Messages to the team per member per day", "default": 10, "min": 1, "max": 1000 },
+			"timeZone": { "type": "string", "label": "Time zone for due dates (IANA name, e.g. Europe/London)", "default": "UTC" },
+			"serviceKey": { "type": "secret", "label": "Service key: give the same value to plugins that build on the CRM (Memberships and others)" },
+			"webhookSecret": { "type": "secret", "label": "Webhook signing secret" },
+			"callBudget": { "type": "number", "label": "Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process)", "default": 28, "min": 10, "max": 10000 },
+			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 730, "min": 30, "max": 3650 },
 			"deliveryDays": { "type": "number", "label": "Keep webhook delivery records for (days)", "default": 30, "min": 1, "max": 365 }
 		}
 	}

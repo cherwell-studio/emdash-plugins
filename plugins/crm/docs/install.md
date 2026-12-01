@@ -1,46 +1,38 @@
 ## Install
 
-From the registry: **Admin ▸ Plugins ▸ Browse**, search for *CRM and Memberships*, and approve its capabilities (`content:read`, `email:send`, `network:request:unrestricted`).
+From the registry: **Admin ▸ Plugins ▸ Browse**, search for *CRM*, and approve its capabilities (`content:read`, `network:request:unrestricted`).
 
-Or from npm. You need the package for the site helpers even if the plugin itself came from the registry:
+Or from npm:
 
 ```sh
 npm install @cherwell/emdash-crm
 ```
 
 ```ts
-// astro.config.mjs: only if you install the plugin from npm
+// astro.config.mjs
 import crm from "@cherwell/emdash-crm";
 emdash({ plugins: [crm] }); // or sandboxed: [crm]
 ```
 
 ## Configure
 
-In the plugin's settings, set at least **Membership plans** (`plans`, e.g. `bronze,silver,gold`). For claims, set **Collections people may claim** (`claimCollections`, e.g. `listing`).
+It works with no settings. Then, as you need them:
 
-For a members area, generate two long random values:
+- **Roles** (`roles`): your roles and permissions as JSON, highest first. Empty uses owner, manager, billing and contact.
+- **Custom fields** (`orgFields`, `personFields`): extra fields as JSON.
+- **Time zone** (`timeZone`): for task due dates, if not UTC.
+- **Webhook signing secret** (`webhookSecret`): before adding webhooks.
 
-- **Server key** (`serverKey`): the same value as your site's `CRM_KEY` secret.
-- **Member pass key** (`passKey`): shared with any plugin that verifies member passes.
+## Plugins that build on it
 
-## Wire up the site
+Set **Service key** (`serviceKey`) to a long random value, and give each plugin that uses the CRM, such as Memberships, the same value in its own settings. Without it they're refused.
 
-```ts
-import { crmClient, sendSignInLink, submitClaim, confirmClaim } from "@cherwell/emdash-crm/astro";
-import { verifyPass } from "@cherwell/emdash-crm/assertion";
-```
-
-- Sign-in page (POST): `sendSignInLink(Astro, { key: env.CRM_KEY, email, next: "/members", adapter, createMagicLinkUrl })`. Its path goes in **Members area sign-in page** (`membersUrl`, default `/members/sign-in`).
-- Members pages: `crmClient(Astro).me()`.
-- Entry pages: a form that calls `submitClaim(Astro, formData, "listing:<id>")`.
-- `/claim/confirm` (or `claimConfirmUrl`): show a button; on POST call `confirmClaim(Astro, token)`.
-
-Set **Time zone** (`timeZone`) if your renewal dates aren't in UTC.
+They call the CRM on your site's own address. On Cloudflare Workers, add the `global_fetch_strictly_public` compatibility flag so a Worker can fetch its own domain.
 
 ## Check it works
 
-1. Add an organisation in **CRM ▸ Organisations** with a person whose email you can read.
-2. Request a sign-in link for that address. The email arrives and the link opens `/members`.
-3. On a members page, `crm.me()` returns `ok: true` and lists the organisation.
+1. Add an organisation in **CRM ▸ Organisations**, and a person as its owner.
+2. Open the organisation: the people tab lists them with their role.
+3. With a Service key set, install Memberships and record a term: its plan shows on the organisation page.
 
 See [README.md](../README.md) for roles, settings, the API and webhooks.

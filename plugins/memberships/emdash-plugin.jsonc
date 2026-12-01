@@ -1,0 +1,62 @@
+{
+	"$schema": "./node_modules/@emdash-cms/plugin-cli/schemas/emdash-plugin.schema.json",
+
+	"slug": "memberships",
+	"publisher": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+	"name": "Memberships",
+	"license": "MIT",
+	"author": { "name": "Cherwell Studio", "url": "https://cherwell.studio" },
+	"security": { "url": "https://github.com/cherwell-studio/emdash-plugins/security/advisories/new" },
+	"description": "Membership terms for the organisations and people in your CRM, with renewal reminders, lapses and a CSV import.",
+	"keywords": ["memberships", "renewals", "crm", "subscriptions", "members"],
+	"repo": "https://github.com/cherwell-studio/emdash-plugins",
+
+	// The registry listing: long-form pages (each at most 2,000 characters) and images.
+	"sections": {
+		"description": { "file": "docs/overview.md" },
+		"installation": { "file": "docs/install.md" },
+		"faq": { "file": "docs/faq.md" },
+		"changelog": { "file": "CHANGELOG.md" },
+		"security": { "file": "docs/security.md" }
+	},
+	"release": {
+		"requires": { "env:emdash": ">=1.0.0" },
+		"artifacts": {
+			"icon": { "file": "assets/icon.png" },
+			"banner": { "file": "assets/banner.png" }
+		}
+	},
+
+	// Why each capability:
+	// - email:send: renewal reminders to an organisation's billing contacts, or to an individual member.
+	// - network:request:unrestricted: calls the CRM's service routes on the site's own address (not known when the plugin is built).
+	"capabilities": ["email:send", "network:request:unrestricted"],
+	"allowedHosts": [],
+
+	"storage": {
+		"memberships": { "indexes": ["memberId", "status", "scope", "renewsOn", "nextReminderOn", ["status", "renewsOn"], ["status", "nextReminderOn"]] }
+	},
+
+	"admin": {
+		"pages": [
+			{ "path": "/renewals", "label": "Renewals", "icon": "calendar", "group": "CRM" },
+			{ "path": "/import", "label": "Import terms", "icon": "upload", "group": "CRM" },
+			{ "path": "/emails", "label": "Membership emails", "icon": "envelope", "group": "CRM" }
+		],
+		"widgets": [{ "id": "overview", "title": "Memberships", "size": "half" }],
+		"settingsSchema": {
+			"crmKey": { "type": "secret", "label": "CRM service key: the same value as the CRM's Service key" },
+			"plans": { "type": "string", "label": "Membership plans, lowest first (comma-separated)", "default": "standard" },
+			"scopes": { "type": "string", "label": "What a membership can cover (comma-separated, e.g. site keys); leave empty if one membership covers everything" },
+			"currency": { "type": "string", "label": "Currency (ISO code)", "default": "GBP" },
+			"termMonths": { "type": "number", "label": "Membership term (months)", "default": 12, "min": 1, "max": 60 },
+			"reminderDays": { "type": "string", "label": "Renewal reminders, days before (comma-separated)", "default": "60,30,7,0" },
+			"graceDays": { "type": "number", "label": "Days after renewal before an unpaid membership lapses", "default": 30, "min": 0, "max": 180 },
+			"timeZone": { "type": "string", "label": "Time zone for renewal dates (IANA name, e.g. Europe/London)", "default": "UTC" },
+			"senderName": { "type": "string", "label": "Signature at the end of reminders" },
+			"replyTo": { "type": "email", "label": "Reply-to address for reminders" },
+			"reminderNote": { "type": "string", "label": "Extra paragraph in renewal reminders (e.g. how to pay)", "multiline": true },
+			"callBudget": { "type": "number", "label": "Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process)", "default": 28, "min": 10, "max": 10000 }
+		}
+	}
+}

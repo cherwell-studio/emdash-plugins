@@ -1,0 +1,77 @@
+{
+	"name": "@cherwell/emdash-memberships",
+	"version": "0.1.0",
+	"description": "Membership terms, renewal reminders and lapses for organisations and people held in the Cherwell CRM plugin for EmDash.",
+	"keywords": [
+		"emdash",
+		"emdash-plugin",
+		"memberships",
+		"renewals",
+		"crm"
+	],
+	"homepage": "https://github.com/cherwell-studio/emdash-plugins/tree/main/plugins/memberships#readme",
+	"bugs": {
+		"url": "https://github.com/cherwell-studio/emdash-plugins/issues"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/cherwell-studio/emdash-plugins.git",
+		"directory": "plugins/memberships"
+	},
+	"license": "MIT",
+	"author": "Cherwell Studio (https://cherwell.studio)",
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.mjs",
+	"types": "./dist/index.d.mts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.mts",
+			"import": "./dist/index.mjs"
+		},
+		"./sandbox": "./dist/plugin.mjs"
+	},
+	"files": [
+		"dist",
+		"emdash-plugin.jsonc",
+		"assets",
+		"docs",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE",
+		"llms.txt"
+	],
+	"scripts": {
+		"build": "emdash-plugin build",
+		"dev": "emdash-plugin dev",
+		"validate": "emdash-plugin validate",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run",
+		"bundle": "emdash-plugin bundle",
+		"publish": "emdash-plugin publish",
+		"test:unit": "vitest run --project unit",
+		"coverage": "vitest run --project unit --coverage"
+	},
+	"peerDependencies": {
+		"emdash": ">=1.0.0"
+	},
+	"devDependencies": {
+		"@cherwell/emdash-kit": "workspace:*",
+		"@cherwell/emdash-testing": "workspace:*",
+		"@emdash-cms/blocks": "catalog:",
+		"@emdash-cms/plugin-cli": "catalog:",
+		"@emdash-cms/plugin-test": "catalog:",
+		"@types/node": "catalog:",
+		"@vitest/coverage-v8": "catalog:",
+		"emdash": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:",
+		"zod": "catalog:"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"engines": {
+		"node": ">=22"
+	}
+}

@@ -1,12 +1,11 @@
 import type { StorageCollection } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 
-import { type Block, type Interaction, type T, type View, Refusal, blocks as b, cursorOf, elements as e, fieldInputs, fromForm, kitInteraction, list, money, signLink, when } from "@cherwell/emdash-kit";
-import { decideClaim } from "./claims";
+import { type Block, type Interaction, type T, type View, Refusal, blocks as b, cursorOf, elements as e, fieldInputs, fromForm, kitInteraction, signLink, when } from "@cherwell/emdash-kit";
 import { enqueue, progress, work } from "./importer";
-import { TermInput, cancelTerm, markPaid, recordTerm, runRenewals } from "./memberships";
-import { type OrgStatus, type Settings, addDays, isDay, orgFieldDefs, plansOf, roles, scopesOf, stores, today } from "./model";
+import { type OrgStatus, type Settings, addDays, isDay, orgFieldDefs, roles, stores, today } from "./model";
 import { erasePerson } from "./privacy";
+import { knownEvents } from "./service";
 import { OrgInput, addTask, addToOrganisation, completeTask, createOrganisation, currentLinks, ensurePerson, logActivity, personByEmail, setRole, updateOrganisation } from "./records";
 
 export const EVENTS = [
@@ -19,16 +18,7 @@ export const EVENTS = [
 	"crm.person.left",
 	"crm.person.role_changed",
 	"crm.person.erased",
-	"crm.membership.created",
-	"crm.membership.activated",
-	"crm.membership.lapsed",
-	"crm.membership.cancelled",
-	"crm.claim.verified",
-	"crm.claim.approved",
-	"crm.claim.rejected",
-	"crm.claim.held",
 	"crm.task.created",
-	"crm.member.message",
 ];
 
 type Where = NonNullable<NonNullable<Parameters<StorageCollection<unknown>["query"]>[0]>["where"]>;
@@ -41,6 +31,12 @@ const csvList = (v: unknown) =>
 		.split(",")
 		.map((x) => x.trim())
 		.filter(Boolean);
+
+/** Active plans per scope, as Memberships keeps them on the organisation. */
+const plansText = (plans: Record<string, string> | undefined) =>
+	Object.entries(plans ?? {})
+		.map(([scope, plan]) => (scope ? `${plan} (${scope})` : plan))
+		.join(", ");
 
 // ── Organisations ──────────────────────────────────────────────────────────
 
@@ -126,12 +122,11 @@ function orgInputFrom(v: Record<string, unknown>) {
 }
 
 async function orgView(ctx: PluginContext, t: T, s: Settings, orgId: string): Promise<View> {
-	const { orgs, people, memberships, activities, tasks } = stores(ctx);
+	const { orgs, people, activities, tasks } = stores(ctx);
 	const org = await orgs.get(orgId);
 	if (!org) throw new Refusal("NOT_FOUND");
-	const [links, terms, log, open] = await Promise.all([
+	const [links, log, open] = await Promise.all([
 		currentLinks(ctx, { orgId }),
-		memberships.query({ where: { memberId: orgId }, limit: 20 }),
 		activities.query({ where: { orgId }, orderBy: { createdAt: "desc" }, limit: 25 }),
 		tasks.query({ where: { orgId, done: false }, limit: 20 }),
 	]);
@@ -144,10 +139,6 @@ async function orgView(ctx: PluginContext, t: T, s: Settings, orgId: string): Pr
 		}),
 	);
 	const roleOptions = Object.keys(roles(s)).map((r) => ({ label: r, value: r }));
-	const plans = plansOf(s);
-	const scopes = scopesOf(s);
-	const pending = terms.items.filter((m) => m.data.status === "pending");
-	const live = terms.items.filter((m) => ["pending", "active", "lapsed"].includes(m.data.status));
 
 	return {
 		blocks: [
@@ -159,6 +150,7 @@ async function orgView(ctx: PluginContext, t: T, s: Settings, orgId: string): Pr
 				{ label: t("field.website"), value: org.website ?? t("common.none") },
 				{ label: t("field.town"), value: org.address?.town ?? t("common.none") },
 				{ label: t("field.tags"), value: org.tags.join(", ") || t("common.none") },
+				{ label: t("field.plans"), value: plansText(org.plans) || t("common.none") },
 			]),
 			b.tab([
 				{
@@ -207,46 +199,10 @@ async function orgView(ctx: PluginContext, t: T, s: Settings, orgId: string): Pr
 								e.textInput("name", t("field.name")),
 								e.textInput("email", t("field.email")),
 								e.textInput("jobTitle", t("field.jobTitle")),
-								e.select("role", t("field.role"), roleOptions, { initialValue: links.length ? (roleOptions.at(-1)?.value ?? "") : s.ownerRole }),
+								e.select("role", t("field.role"), roleOptions, { initialValue: links.length ? roleOptions.at(-1)!.value : s.ownerRole }),
 								e.toggle("primary", t("field.primary"), { initialValue: links.length === 0 }),
 							],
 							submit: { label: t("people.add"), actionId: `add_person:${orgId}` },
-						}),
-					],
-				},
-				{
-					label: t("orgs.tab.membership"),
-					blocks: [
-						b.table({
-							columns: [
-								{ key: "plan", label: t("col.plan") },
-								...(scopes.length ? [{ key: "scope", label: t("col.scope") }] : []),
-								{ key: "status", label: t("col.status") },
-								{ key: "term", label: t("col.term") },
-								{ key: "amount", label: t("col.amount") },
-								{ key: "paid", label: t("col.paid") },
-							],
-							rows: terms.items
-								.sort((x, y) => y.data.startsOn.localeCompare(x.data.startsOn))
-								.map(({ data }) => ({ plan: data.plan, scope: data.scope, status: t(`term.${data.status}`), term: `${data.startsOn} – ${data.renewsOn}`, amount: data.amountMinor ? money(data.amountMinor, data.currency) : "", paid: data.paidOn ?? "" })),
-							pageActionId: "terms_tab",
-							emptyText: t("terms.empty"),
-						}),
-						...(pending.length ? [b.actions(pending.slice(0, 3).map((m) => e.button("mark_paid", `${t("terms.markPaid")}: ${m.data.plan} ${m.data.startsOn}`, { value: m.id, style: "primary" })))] : []),
-						...(live.length
-							? [b.actions(live.slice(0, 3).map((m) => e.button("cancel_term", `${t("terms.cancel")}: ${m.data.plan} ${m.data.startsOn}`, { value: m.id, style: "danger", confirm: { title: t("terms.cancel"), text: t("terms.cancelConfirm"), confirm: t("terms.cancel"), deny: t("common.cancel"), style: "danger" } })))]
-							: []),
-						b.form({
-							blockId: "term",
-							fields: [
-								e.select("plan", t("field.plan"), plans.map((p) => ({ label: p, value: p })), { initialValue: plans[0] ?? "" }),
-								...(scopes.length ? [e.select("scope", t("field.scope"), scopes.map((x) => ({ label: x, value: x })), { initialValue: scopes[0] ?? "" })] : []),
-								e.dateInput("startsOn", t("field.startsOn"), { initialValue: today(new Date(), s.timeZone) }),
-								e.numberInput("amount", `${t("field.amount")} (${s.currency})`, { min: 0 }),
-								e.textInput("invoiceRef", t("field.invoiceRef")),
-								e.toggle("paid", t("field.paid")),
-							],
-							submit: { label: t("terms.record"), actionId: `term:${orgId}` },
 						}),
 					],
 				},
@@ -304,112 +260,6 @@ async function orgView(ctx: PluginContext, t: T, s: Settings, orgId: string): Pr
 }
 
 // ── Other screens ──────────────────────────────────────────────────────────
-
-async function renewalsView(ctx: PluginContext, t: T, s: Settings): Promise<View> {
-	const { memberships, orgs, people } = stores(ctx);
-	const [soon, active, pending, lapsed, last] = await Promise.all([
-		memberships.query({ where: { status: "active", renewsOn: { lte: addDays(today(new Date(), s.timeZone), 90) } }, orderBy: { renewsOn: "asc" }, limit: 50 }),
-		memberships.count({ status: "active" }),
-		memberships.count({ status: "pending" }),
-		memberships.count({ status: "lapsed" }),
-		ctx.kv.get<{ at: string; reminded: number; lapsed: number }>("state:renewals"),
-	]);
-	const orgIds = soon.items.filter((m) => m.data.memberType === "organisation").map((m) => m.data.memberId);
-	const personIds = soon.items.filter((m) => m.data.memberType === "person").map((m) => m.data.memberId);
-	const [orgNames, personNames] = await Promise.all([orgs.getMany(orgIds), people.getMany(personIds)]);
-	return {
-		blocks: [
-			b.header(t("renewals.title")),
-			b.context(t("renewals.intro", { days: list(s.reminderDays).join(", "), grace: s.graceDays })),
-			b.stats([
-				{ label: t("renewals.stats.active"), value: String(active) },
-				{ label: t("renewals.stats.soon"), value: String(soon.items.length) },
-				{ label: t("renewals.stats.pending"), value: String(pending) },
-				{ label: t("renewals.stats.lapsed"), value: String(lapsed) },
-			]),
-			...(last ? [b.context(t("renewals.last", { when: when(last.at) }))] : []),
-			b.actions([e.button("run_renewals", t("renewals.run"))]),
-			b.table({
-				columns: [
-					{ key: "member", label: t("col.organisation") },
-					{ key: "plan", label: t("col.plan") },
-					{ key: "renews", label: t("col.renews") },
-					{ key: "reminded", label: t("col.reminded") },
-				],
-				rows: soon.items.map(({ data }) => ({
-					member: (data.memberType === "organisation" ? orgNames.get(data.memberId)?.name : personNames.get(data.memberId)?.name) ?? data.memberId,
-					plan: `${data.plan}${data.scope ? ` (${data.scope})` : ""}`,
-					renews: data.renewsOn,
-					reminded: data.remindersSent.map((d) => `${d}d`).join(", "),
-				})),
-				pageActionId: "renewals_page",
-				emptyText: t("renewals.empty"),
-			}),
-		],
-	};
-}
-
-async function claimsView(ctx: PluginContext, t: T): Promise<View> {
-	const { claims } = stores(ctx);
-	const [open, recent] = await Promise.all([claims.query({ where: { status: { in: ["verified", "held"] } }, orderBy: { createdAt: "asc" }, limit: 50 }), claims.query({ orderBy: { createdAt: "desc" }, limit: 20 })]);
-	const signal = (x: string) => {
-		const [k, n] = x.split(":");
-		return `${t(`signal.${k}`)} (${n})`;
-	};
-	const out: Block[] = [
-		b.header(t("claims.title")),
-		b.context(t("claims.intro")),
-		b.table({
-			columns: [
-				{ key: "entry", label: t("col.entry") },
-				{ key: "claimant", label: t("col.claimant") },
-				{ key: "score", label: t("col.score") },
-				{ key: "signals", label: t("col.signals") },
-				{ key: "status", label: t("col.status") },
-			],
-			rows: open.items.map(({ data }) => ({ entry: data.entryTitle, claimant: `${data.name} <${data.email}>${data.jobTitle ? `, ${data.jobTitle}` : ""}`, score: String(data.score), signals: data.signals.map(signal).join("; "), status: data.status })),
-			pageActionId: "claims_page",
-			emptyText: t("claims.empty"),
-		}),
-	];
-	if (open.items.length) {
-		out.push(
-			b.form({
-				blockId: "decide",
-				fields: [
-					e.select("claimId", t("claims.claim"), open.items.map((c) => ({ label: `${c.data.name} — ${c.data.entryTitle}`, value: c.id }))),
-					e.radio(
-						"decision",
-						t("claims.decision"),
-						[
-							{ label: t("claims.approve"), value: "approve" },
-							{ label: t("claims.hold"), value: "hold" },
-							{ label: t("claims.reject"), value: "reject" },
-						],
-						{ initialValue: "approve" },
-					),
-					e.textInput("reason", t("claims.reason"), { multiline: true }),
-				],
-				submit: { label: t("claims.decide"), actionId: "decide_claim" },
-			}),
-		);
-	}
-	out.push(
-		b.header(t("claims.recent")),
-		b.table({
-			columns: [
-				{ key: "when", label: t("col.when") },
-				{ key: "entry", label: t("col.entry") },
-				{ key: "email", label: t("col.email") },
-				{ key: "status", label: t("col.status") },
-			],
-			rows: recent.items.map(({ data }) => ({ when: when(data.createdAt), entry: data.entryTitle, email: data.email, status: data.status })),
-			pageActionId: "recent_claims",
-			emptyText: t("claims.empty"),
-		}),
-	);
-	return { blocks: out };
-}
 
 async function tasksView(ctx: PluginContext, t: T, s: Settings, userId: string | null): Promise<View> {
 	const { tasks, orgs } = stores(ctx);
@@ -474,20 +324,14 @@ async function privacyView(ctx: PluginContext, t: T, isAdmin: boolean, found?: {
 }
 
 async function widget(ctx: PluginContext, t: T, s: Settings): Promise<View> {
-	const { orgs, memberships, claims, tasks } = stores(ctx);
+	const { orgs, tasks } = stores(ctx);
 	const day = today(new Date(), s.timeZone);
-	const [members, renewing, toReview, due] = await Promise.all([
-		orgs.count({ status: "active" }),
-		memberships.count({ status: "active", renewsOn: { lte: addDays(day, 30) } }),
-		claims.count({ status: "verified" }),
-		tasks.count({ done: false, dueOn: { lte: day } }),
-	]);
+	const [members, prospects, due] = await Promise.all([orgs.count({ status: "active" }), orgs.count({ status: "prospect" }), tasks.count({ done: false, dueOn: { lte: day } })]);
 	return {
 		blocks: [
 			b.stats([
 				{ label: t("widget.members"), value: String(members) },
-				{ label: t("widget.renewing"), value: String(renewing) },
-				{ label: t("widget.claims"), value: String(toReview) },
+				{ label: t("widget.prospects"), value: String(prospects) },
 				{ label: t("widget.tasks"), value: String(due) },
 			]),
 		],
@@ -507,7 +351,7 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 	const adminOnly = () => {
 		if (!isAdmin) throw new Refusal("FORBIDDEN");
 	};
-	const kit = await kitInteraction(ctx, t, i, EVENTS, { role });
+	const kit = await kitInteraction(ctx, t, i, [...EVENTS, ...(await knownEvents(ctx))], { role });
 	if (kit) return kit;
 	const toast = (view: View, ok: boolean, message: string): View => ({ ...view, toast: { type: ok ? "success" : "error", message } });
 	let back: () => Promise<View> = () => orgsView(ctx, t, s);
@@ -516,10 +360,6 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 			switch (i.page) {
 				case "widget:overview":
 					return await widget(ctx, t, s);
-				case "/renewals":
-					return await renewalsView(ctx, t, s);
-				case "/claims":
-					return await claimsView(ctx, t);
 				case "/tasks":
 					return await tasksView(ctx, t, s, actor);
 				case "/import":
@@ -536,24 +376,10 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 					return await orgsView(ctx, t, s, {}, cursorOf(i));
 				case "back":
 					return await orgsView(ctx, t, s);
-				case "run_renewals": {
-					const r = await runRenewals(ctx, s);
-					return toast(await renewalsView(ctx, t, s), true, t("renewals.ran", r));
-				}
 				case "archive":
 				case "restore":
 					await updateOrganisation(ctx, s, v, { status: i.action_id === "archive" ? "archived" : "prospect" }, actor);
 					return toast(await orgView(ctx, t, s, v), true, t("orgs.saved"));
-				case "mark_paid": {
-					const term = await stores(ctx).memberships.get(v);
-					await markPaid(ctx, s, v, actor);
-					return toast(term?.memberType === "organisation" ? await orgView(ctx, t, s, term.memberId) : await renewalsView(ctx, t, s), true, t("terms.paid"));
-				}
-				case "cancel_term": {
-					const term = await stores(ctx).memberships.get(v);
-					await cancelTerm(ctx, v, actor);
-					return toast(term?.memberType === "organisation" ? await orgView(ctx, t, s, term.memberId) : await renewalsView(ctx, t, s), true, t("orgs.saved"));
-				}
 				case "unlink_entry": {
 					const [orgId = "", ref] = v.split("|");
 					const org = await stores(ctx).orgs.get(orgId);
@@ -600,7 +426,7 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 			case "add_person": {
 				const email = str(v.email).toLowerCase();
 				if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Refusal("INVALID_INPUT");
-				const person = await ensurePerson(ctx, s, { email, name: str(v.name) || undefined }, actor, true);
+				const person = await ensurePerson(ctx, s, { email, name: str(v.name) || undefined }, actor);
 				await addToOrganisation(ctx, target, person.id, { role: str(v.role) || s.contactRole, jobTitle: str(v.jobTitle) || null, primary: v.primary === true }, actor);
 				return toast(await orgView(ctx, t, s, target), true, t("people.added"));
 			}
@@ -613,12 +439,6 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 				}
 				await setRole(ctx, linkId, role === "__remove" ? null : role, actor);
 				return toast(await orgView(ctx, t, s, target), true, t("orgs.saved"));
-			}
-			case "term": {
-				const p = TermInput.safeParse({ memberType: "organisation", memberId: target, plan: str(v.plan), scope: str(v.scope), startsOn: str(v.startsOn) || undefined, amount: Number(v.amount ?? 0) || 0, invoiceRef: str(v.invoiceRef) || undefined, paid: v.paid === true });
-				if (!p.success) throw new Refusal("INVALID_INPUT");
-				await recordTerm(ctx, s, p.data, actor);
-				return toast(await orgView(ctx, t, s, target), true, t("terms.recorded"));
 			}
 			case "note":
 				if (str(v.text)) await logActivity(ctx, target, { kind: (["note", "call", "email", "meeting"].includes(str(v.kind)) ? str(v.kind) : "note") as "note", text: str(v.text), by: actor, byName: actorName, visibleToMember: v.visible === true });
@@ -638,10 +458,6 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 				await addTask(ctx, { title: str(v.title), dueOn, orgId: target || null, assignee: actor }, actor);
 				return toast(target ? await orgView(ctx, t, s, target) : await tasksView(ctx, t, s, actor), true, t("tasks.added"));
 			}
-			case "decide_claim":
-				back = () => claimsView(ctx, t);
-				await decideClaim(ctx, s, str(v.claimId), (str(v.decision) || "approve") as "approve", str(v.reason) || null, actor);
-				return toast(await claimsView(ctx, t), true, t("claims.decided"));
 			case "import": {
 				back = () => importView(ctx, t);
 				const n = await enqueue(ctx, str(v.csv), actor);
@@ -652,7 +468,7 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 				back = () => privacyView(ctx, t, isAdmin);
 				adminOnly();
 				const email = str(v.email).toLowerCase();
-				const found = (await personByEmail(ctx, email)) || (await stores(ctx).claims.query({ where: { email }, limit: 1 })).items.length;
+				const found = await personByEmail(ctx, email);
 				if (!found) return await privacyView(ctx, t, isAdmin, null, true);
 				return await privacyView(ctx, t, isAdmin, { email, token: await signLink(ctx, "privacy", email, 600) });
 			}
