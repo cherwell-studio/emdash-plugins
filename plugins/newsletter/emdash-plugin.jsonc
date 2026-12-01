@@ -1,0 +1,79 @@
+{
+	"$schema": "./node_modules/@emdash-cms/plugin-cli/schemas/emdash-plugin.schema.json",
+
+	"slug": "newsletter",
+	"publisher": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+	"name": "Newsletter",
+	"license": "MIT",
+	"author": { "name": "Cherwell Studio", "url": "https://cherwell.studio" },
+	"security": { "url": "https://github.com/cherwell-studio/emdash-plugins/security/advisories/new" },
+	"description": "Consent-first newsletter: double opt-in, topics, a preference centre, scheduled batched campaigns, digests, bounces and erasure.",
+	"keywords": ["newsletter", "email", "subscribers", "double opt-in", "digest"],
+	"repo": "https://github.com/cherwell-studio/emdash-plugins",
+
+	// The registry listing: long-form pages (each at most 2,000 characters) and images.
+	"sections": {
+		"description": { "file": "docs/overview.md" },
+		"installation": { "file": "docs/install.md" },
+		"faq": { "file": "docs/faq.md" },
+		"changelog": { "file": "CHANGELOG.md" },
+		"security": { "file": "docs/security.md" }
+	},
+	"release": {
+		"requires": { "env:emdash": ">=1.0.0" },
+		"artifacts": {
+			"icon": { "file": "assets/icon.png" },
+			"banner": { "file": "assets/banner.png" }
+		}
+	},
+
+	// Why each capability:
+	// - email:send sends confirmations and campaigns through the site's email transport plugin.
+	// - content:read collects newly published entries for digests and their public addresses.
+	// - network:request:unrestricted delivers webhooks to addresses the site owner enters.
+	"capabilities": ["email:send", "content:read", "network:request:unrestricted"],
+	"allowedHosts": [],
+
+	"storage": {
+		"subscribers": { "indexes": ["status", "createdAt", ["status", "createdAt"]] },
+		"campaigns": { "indexes": ["status", "createdAt", "sendAt", "startedAt", ["status", "sendAt"], ["status", "startedAt"]] },
+		"sends": { "indexes": ["campaignId", "subscriberId", "status", ["campaignId", "status"]] },
+		"suppressions": { "indexes": ["reason", "at"] },
+		"audit": { "indexes": ["at", "target", "actor", ["target", "at"]] },
+		"webhooks": { "indexes": ["createdAt"] },
+		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] }
+	},
+
+	"admin": {
+		"pages": [
+			{ "path": "/campaigns", "label": "Campaigns", "icon": "envelope", "group": "Newsletter" },
+			{ "path": "/subscribers", "label": "Subscribers", "icon": "users", "group": "Newsletter" },
+			{ "path": "/digest", "label": "Digest", "icon": "newspaper", "group": "Newsletter" },
+			{ "path": "/privacy", "label": "Data requests", "icon": "shield-check", "group": "Newsletter" },
+			{ "path": "/webhooks", "label": "Webhooks", "icon": "plugs", "group": "Newsletter" },
+			{ "path": "/audit", "label": "Audit trail", "icon": "clock-counter-clockwise", "group": "Newsletter" }
+		],
+		"widgets": [{ "id": "subscribers", "title": "Newsletter", "size": "third" }],
+		"settingsSchema": {
+			"senderName": { "type": "string", "label": "Sender name (shown in every email; required to send)" },
+			"postalAddress": { "type": "string", "label": "Postal address (the law requires it in marketing email)" },
+			"replyTo": { "type": "email", "label": "Reply-to address" },
+			"topics": { "type": "string", "label": "Topics people can choose (comma-separated)" },
+			"consentWording": { "type": "string", "label": "Consent wording shown beside the form (stored with each signup)", "default": "Send me the newsletter. I can unsubscribe at any time.", "multiline": true },
+			"publicOrigins": { "type": "string", "label": "Other site addresses signups may come from (comma-separated, for multisite)" },
+			"confirmPath": { "type": "string", "label": "Site page that confirms a signup", "default": "/newsletter/confirm" },
+			"managePath": { "type": "string", "label": "Site page for the preference centre", "default": "/newsletter/manage" },
+			"thanksPath": { "type": "string", "label": "Site page shown after signing up", "default": "/newsletter/thanks" },
+			"batchSize": { "type": "number", "label": "Most emails per minute", "default": 20, "min": 1, "max": 500 },
+			"softBounceLimit": { "type": "number", "label": "Soft bounces before an address is suppressed", "default": 3, "min": 1, "max": 20 },
+			"pendingDays": { "type": "number", "label": "Delete unconfirmed signups after (days)", "default": 14, "min": 1, "max": 90 },
+			"digestCollections": { "type": "string", "label": "Collections collected for digests (comma-separated)" },
+			"bounceSecret": { "type": "secret", "label": "Bounce webhook secret (sent as X-Bounce-Secret)" },
+			"turnstileSecret": { "type": "secret", "label": "Cloudflare Turnstile secret key (optional)" },
+			"webhookSecret": { "type": "secret", "label": "Webhook signing secret" },
+			"subscriberFields": { "type": "string", "label": "Custom fields on subscribers (JSON; see the README)", "multiline": true },
+			"callBudget": { "type": "number", "label": "Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process)", "default": 28, "min": 10, "max": 10000 },
+			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 365, "min": 30, "max": 3650 }
+		}
+	}
+}
