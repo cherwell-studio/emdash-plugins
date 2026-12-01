@@ -248,6 +248,14 @@ describe("pages and admin", () => {
 		expect((await api(h, "pages", { host: "sykescottages.co.uk" })).pages).toEqual([{ entry: "places:p1", programme: "Sykes Cottages", url: "https://www.sykescottages.co.uk/cottages/chipping-norton" }]);
 	});
 
+	it("keeps network accounts to administrators on the admin screens too", async () => {
+		const h = await setup();
+		await awin(h);
+		const view = (await h.admin.submit("/networks", "account:awin", { publisher_id: "9999" }, { user: EDITOR } as never)) as { toast?: { type: string } };
+		expect(view.toast).toMatchObject({ type: "error" });
+		expect(await h.inspect.kv.get("account:awin")).toEqual({ publisher_id: "5678" });
+	});
+
 	it("renders every admin page and the widget", async () => {
 		const h = await setup();
 		await awin(h);

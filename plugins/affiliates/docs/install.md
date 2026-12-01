@@ -31,7 +31,7 @@ const book = aff.decorate(entry.data.booking_url);
 
 ## 4. Add a programme
 
-Under **Affiliates ▸ Networks**, enter your account (for Awin, `publisher_id`). Under **Programmes**, add the merchant's programme and activate it.
+As an administrator, under **Affiliates ▸ Networks**, enter your account (for Awin, `publisher_id`). Under **Programmes**, add the merchant's programme and activate it.
 
 ## Check it works
 

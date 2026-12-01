@@ -14,7 +14,7 @@ No. The plugin checks the host against active programmes on every click and answ
 Entries are noted when they are saved. Save an entry again to add it.
 
 **Can I import the same CSV twice?**
-Yes. Conversions are keyed by network and transaction ID, so a repeat changes nothing. Statuses only move forward, and negative amounts are kept as reversals. An import takes up to 5,000 rows.
+Yes. Conversions are keyed by network and transaction ID, so a repeat changes nothing. Statuses only move forward, and negative amounts are kept as reversals. An import takes up to 5,000 rows. For UK or EU exports with dates like `02/11/2026`, set `dateOrder` to day first.
 
 **Does it run in the Cloudflare sandbox?**
 Yes. Each background run stays within 28 host calls (`callBudget`). Imports, syncs and link checks continue on the next minute's run. Raise the budget when running in-process.

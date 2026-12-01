@@ -11,10 +11,10 @@ Your provider, or a small adapter, posts `{ "email": "…", "type": "bounce" | "
 No. Links open your site's confirm and manage pages, and only a POST from those pages changes anything.
 
 **How fast does it send in a Cloudflare sandbox?**
-One batch a minute. A batch is the smaller of `batchSize` (default 20) and what the call budget leaves: with `callBudget` 28, under 16 emails. Raise `callBudget` when running in-process.
+One batch a minute. A batch is the smaller of `batchSize` (default 20) and what the call budget leaves: with `callBudget` 28, about 9 emails. Raise `callBudget` when running in-process.
 
 **Can I import an existing list?**
-Yes, under **Subscribers ▸ Import subscribers**. Columns: `email`, `name`, `topics` (separated by `;`), `consent_at` (required), `consent_wording`, `source`. Rows without `consent_at`, known addresses and suppressed addresses are skipped. Imported people are confirmed without an email. Rows that don't fit in one run are queued.
+Administrators can, under **Subscribers ▸ Import subscribers**. Columns: `email`, `name`, `topics` (separated by `;`), `consent_at` (a date, required), `consent_wording`, `source`. Rows without a valid `consent_at`, known addresses and suppressed addresses are skipped. Imported people are confirmed without an email. Rows that don't fit in one run are queued.
 
 **Can someone who unsubscribed come back?**
 Yes, by signing up and confirming again. Bounced, complained and erased addresses can't.

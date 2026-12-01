@@ -34,7 +34,10 @@ type Step = "org" | "contact" | "plan";
 const COST: Record<Step, number> = { org: 9, contact: 8, plan: 15 };
 
 export async function enqueue(ctx: PluginContext, csv: string, actor: string) {
-	const rows = parseCsv(csv).slice(0, 5000);
+	// Columns starting "_" are the queue's own bookkeeping: a file mustn't be able to set them.
+	const rows = parseCsv(csv)
+		.slice(0, 5000)
+		.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith("_"))));
 	const existing = await ctx.kv.get<Queue>(KEY);
 	const queue: Queue = existing?.rows.length ? { ...existing, rows: [...existing.rows, ...rows], total: existing.total + rows.length } : { rows, total: rows.length, done: 0, skipped: 0, errors: [], actor, startedAt: new Date().toISOString() };
 	await ctx.kv.set(KEY, queue);
@@ -69,8 +72,10 @@ async function orgStep(ctx: PluginContext, s: Settings, r: Record<string, string
 }
 
 async function contactStep(ctx: PluginContext, s: Settings, r: Record<string, string>, orgId: string, actor: string) {
-	const role = r.contact_role && rankOf(s, r.contact_role) !== Number.MAX_SAFE_INTEGER ? r.contact_role : "contact";
-	const person = await ensurePerson(ctx, s, { email: r.contact_email!, name: r.contact_name || undefined }, actor);
+	const role = r.contact_role && rankOf(s, r.contact_role) !== Number.MAX_SAFE_INTEGER ? r.contact_role : s.contactRole;
+	const email = r.contact_email!.toLowerCase();
+	if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Refusal("INVALID_INPUT");
+	const person = await ensurePerson(ctx, s, { email, name: r.contact_name || undefined }, actor, true);
 	if (!(await linkOf(ctx, orgId, person.id))) await addToOrganisation(ctx, orgId, person.id, { role, jobTitle: r.contact_job_title || null, primary: true }, actor);
 }
 

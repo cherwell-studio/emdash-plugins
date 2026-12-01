@@ -34,6 +34,7 @@ If one install serves several sites, add `scope: (ctx) => ctx.locals.site?.key` 
 - Set the env var `SHORTLINKS_KEY` to a long random value.
 - Enter the same value in the plugin's **Server key** setting (`serverKey`). Without it the plugin refuses every lookup.
 - If the route is not at `src/pages/s/[code].ts`, set **Path** (`prefix`, default `/s/`) to match.
+- Set **Time zone** (`timeZone`) for daily numbers and expiry.
 
 ## 4. Optional: a short domain
 
@@ -45,4 +46,4 @@ Point the short domain at the same site, then set **Public address** (`publicOri
 2. Visit `/s/<code>` on your site. You should get a 302 to the target with an `X-Shortlink: active` header.
 3. Open the link in the admin. The click shows in the report.
 
-`X-Shortlink: missing` with a valid code usually means the key does not match. See [README.md](../README.md) for settings, API and webhooks.
+`X-Shortlink: missing` with a valid code usually means a key mismatch. See [README.md](../README.md) for all settings.

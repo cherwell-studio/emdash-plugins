@@ -1,0 +1,22 @@
+{
+	"name": "@cherwell/emdash-testing",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"description": "An in-memory EmDash PluginContext for unit tests that import plugin source in Node. Not published.",
+	"license": "MIT",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run",
+		"coverage": "vitest run --coverage"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"@vitest/coverage-v8": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	}
+}

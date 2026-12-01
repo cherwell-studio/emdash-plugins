@@ -20,7 +20,8 @@
 		"changeset": "changeset",
 		"version": "changeset version && pnpm install --lockfile-only",
 		"release": "pnpm build && changeset publish",
-		"pack:check": "node scripts/pack-check.mjs"
+		"pack:check": "node scripts/pack-check.mjs",
+		"coverage": "pnpm -r --filter './plugins/*' --filter './packages/*' coverage"
 	},
 	"devDependencies": {
 		"@changesets/cli": "^2.29.0",

@@ -52,9 +52,49 @@ export const SETTINGS = {
 	auditDays: 365,
 	callBudget: 28,
 	linkFields: "",
+	codeLength: 7,
+	/** No 0/o, 1/l/i: codes get read aloud and typed from print. */
+	codeAlphabet: "abcdefghjkmnpqrstuvwxyz23456789",
+	reservedCodes: "",
+	redirectStatus: "302",
+	repeatSeconds: 60,
+	recordCountries: true,
+	recordReferrers: true,
+	timeZone: "UTC",
+	qrLevel: "M",
+	qrScale: 8,
+	qrMargin: 4,
 };
 export type Settings = typeof SETTINGS;
-export const settings = (ctx: PluginContext) => loadSettings(ctx, SETTINGS);
+
+const clamp = (n: number, min: number, max: number, fallback: number) => (Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback);
+
+/** A time zone Intl knows, or UTC. */
+export function zoneOf(tz: unknown): string {
+	if (typeof tz !== "string" || !tz.trim()) return "UTC";
+	try {
+		return new Intl.DateTimeFormat("en-CA", { timeZone: tz.trim() }).resolvedOptions().timeZone;
+	} catch {
+		return "UTC";
+	}
+}
+
+/** Settings as saved, made safe: out-of-range or malformed values fall back to their defaults. */
+export function normalise(raw: Settings): Settings {
+	const s = { ...raw };
+	s.codeLength = clamp(s.codeLength, 4, 32, SETTINGS.codeLength);
+	const alphabet = [...new Set(String(s.codeAlphabet).toLowerCase().replace(/[^a-z0-9]/g, ""))].join("");
+	s.codeAlphabet = alphabet.length >= 10 ? alphabet : SETTINGS.codeAlphabet;
+	s.redirectStatus = ["301", "302", "307", "308"].includes(String(s.redirectStatus)) ? String(s.redirectStatus) : SETTINGS.redirectStatus;
+	s.repeatSeconds = clamp(s.repeatSeconds, 0, 86_400, SETTINGS.repeatSeconds);
+	s.timeZone = zoneOf(s.timeZone);
+	s.qrLevel = ["L", "M", "Q", "H"].includes(String(s.qrLevel).toUpperCase()) ? String(s.qrLevel).toUpperCase() : SETTINGS.qrLevel;
+	s.qrScale = clamp(s.qrScale, 1, 40, SETTINGS.qrScale);
+	s.qrMargin = clamp(s.qrMargin, 0, 16, SETTINGS.qrMargin);
+	s.statsMonths = clamp(s.statsMonths, 1, 120, SETTINGS.statsMonths);
+	return s;
+}
+export const settings = async (ctx: PluginContext) => normalise(await loadSettings(ctx, SETTINGS));
 
 export const EVENTS = ["shortlink.created", "shortlink.updated", "shortlink.deleted"];
 
@@ -65,20 +105,46 @@ export function stores(ctx: PluginContext) {
 
 // ── Rules ──────────────────────────────────────────────────────────────────
 
-/** No 0/o, 1/l/i: codes get read aloud and typed from print. */
-const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 export const CODE = /^[a-z0-9][a-z0-9-]{2,31}$/;
 const SCOPE = /^[a-z0-9-]{0,40}$/;
 const ENTRY = /^[a-z][a-z0-9_]*:[A-Za-z0-9_-]{1,64}$/;
 
 export const linkId = (scope: string, code: string) => `sl_${scope || "_"}_${code}`;
-const month = (d = new Date()) => d.toISOString().slice(0, 7);
-const day = (d = new Date()) => d.toISOString().slice(8, 10);
 
-function randomCode(length = 7): string {
-	const bytes = crypto.getRandomValues(new Uint8Array(length));
-	return [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join("");
+/** The calendar date ("YYYY-MM-DD") at an instant in a time zone. */
+export function localDate(d: Date, tz: string): string {
+	if (tz === "UTC") return d.toISOString().slice(0, 10);
+	const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value]));
+	return `${p.year}-${p.month}-${p.day}`;
 }
+
+/** The last second of a calendar day in a time zone, as an ISO instant. */
+export function endOfDay(date: string, tz: string): string {
+	const wall = Date.parse(`${date}T23:59:59Z`);
+	let at = wall;
+	if (tz !== "UTC") {
+		// Two passes find the offset in force at that wall time, DST included.
+		for (let i = 0; i < 2; i++) {
+			const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+			const shown = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+			at += wall - shown;
+		}
+	}
+	return `${new Date(at).toISOString().slice(0, 19)}Z`;
+}
+
+/** Unbiased random code from the configured alphabet (rejection sampling). */
+function randomCode(s: Settings): string {
+	const alphabet = s.codeAlphabet;
+	const limit = 256 - (256 % alphabet.length);
+	let out = "";
+	while (out.length < s.codeLength) {
+		for (const b of crypto.getRandomValues(new Uint8Array(s.codeLength * 2))) if (b < limit && out.length < s.codeLength) out += alphabet[b % alphabet.length];
+	}
+	return out;
+}
+
+const reserved = (s: Settings, code: string) => list(s.reservedCodes.toLowerCase()).includes(code);
 
 export function isUrl(target: string): boolean {
 	try {
@@ -135,9 +201,11 @@ export async function createLink(ctx: PluginContext, s: Settings, input: LinkInp
 	const now = new Date().toISOString();
 	const chosen = input.code || "";
 	if (chosen && !CODE.test(chosen)) throw new Refusal("CODE_INVALID");
+	if (chosen && reserved(s, chosen)) throw new Refusal("CODE_RESERVED");
 
 	for (let attempt = 0; attempt < (chosen ? 1 : 4); attempt++) {
-		const code = chosen || randomCode();
+		const code = chosen || randomCode(s);
+		if (reserved(s, code)) continue;
 		const link: ShortLink = {
 			key: `${scope}|${code}`,
 			scope,
@@ -148,7 +216,7 @@ export async function createLink(ctx: PluginContext, s: Settings, input: LinkInp
 			campaign: input.campaign || input.utmCampaign || null,
 			utm: utmOf(input),
 			status: "active",
-			expiresAt: input.expiresOn ? `${input.expiresOn}T23:59:59Z` : null,
+			expiresAt: input.expiresOn ? endOfDay(input.expiresOn, s.timeZone) : null,
 			clicks: 0,
 			createdAt: now,
 			updatedAt: now,
@@ -181,7 +249,7 @@ export async function updateLink(ctx: PluginContext, s: Settings, id: string, in
 	if (input.title !== undefined) set.title = input.title || null;
 	if (input.campaign !== undefined) set.campaign = input.campaign || null;
 	if (input.status !== undefined) set.status = input.status;
-	if (input.expiresOn !== undefined) set.expiresAt = input.expiresOn ? `${input.expiresOn}T23:59:59Z` : null;
+	if (input.expiresOn !== undefined) set.expiresAt = input.expiresOn ? endOfDay(input.expiresOn, s.timeZone) : null;
 	if (input.utmSource !== undefined || input.utmMedium !== undefined || input.utmCampaign !== undefined) set.utm = utmOf({ ...current.utm, utmSource: input.utmSource ?? current.utm?.source, utmMedium: input.utmMedium ?? current.utm?.medium, utmCampaign: input.utmCampaign ?? current.utm?.campaign, target: "" });
 	if (input.custom !== undefined) {
 		const { values, errors } = validateFields(fields(s), input.custom);
@@ -202,8 +270,12 @@ export async function deleteLink(ctx: PluginContext, s: Settings, id: string, ac
 	const current = await links.get(id);
 	if (!current) throw new Refusal("NOT_FOUND");
 	await links.delete(id);
-	const months = await stats.query({ where: { linkId: id }, limit: 50 });
-	if (months.items.length) await stats.deleteMany(months.items.map((m) => m.id));
+	// At most 121 monthly documents (120 months kept, plus this one): two pages.
+	for (let page = 0; page < 2; page++) {
+		const months = await stats.query({ where: { linkId: id }, limit: 100 });
+		if (months.items.length) await stats.deleteMany(months.items.map((m) => m.id));
+		if (!months.hasMore) break;
+	}
 	await audit(ctx, actor ?? "api", "shortlink.delete", id, { code: current.code, target: current.target }, null);
 	await emit(ctx, "shortlink.deleted", publicView(current, s));
 }
@@ -260,7 +332,7 @@ export async function destination(ctx: PluginContext, s: Settings, link: ShortLi
 	let entry = false;
 	if (ENTRY.test(link.target)) {
 		const [collection, id] = link.target.split(":") as [string, string];
-		base = (await ctx.content?.getPublicUrl?.(collection, id)) ?? s.fallback;
+		base = (await ctx.content?.getPublicUrl?.(collection, id)?.catch(() => null)) ?? s.fallback;
 		entry = true;
 	} else base = link.target;
 	const u = new URL(base, "https://placeholder.invalid");
@@ -273,16 +345,19 @@ export async function destination(ctx: PluginContext, s: Settings, link: ShortLi
 	return { url, entry };
 }
 
-/** Count a visit: one counter delta and one monthly document (compare-and-set, one retry). */
-export async function count(ctx: PluginContext, id: string, visit: Visit) {
+/** Count a visit: one counter delta and one monthly document (compare-and-set, one retry). Days are the site's (`timeZone`). */
+export async function count(ctx: PluginContext, id: string, visit: Visit, tz = "UTC") {
 	const { links, stats } = stores(ctx);
 	if (visit.human) await links.updateIf(id, { where: {}, delta: { clicks: { inc: 1 } } });
-	const statsId = `${id}:${month()}`;
+	const today = localDate(new Date(), tz);
+	const month = today.slice(0, 7);
+	const day = today.slice(8, 10);
+	const statsId = `${id}:${month}`;
 	for (let attempt = 0; attempt < 2; attempt++) {
 		const cur = await stats.getVersioned(statsId);
-		const doc: MonthStats = cur?.value ?? { linkId: id, month: month(), days: {}, qr: 0, bots: 0, countries: {}, referrers: {} };
+		const doc: MonthStats = cur?.value ?? { linkId: id, month, days: {}, qr: 0, bots: 0, countries: {}, referrers: {} };
 		if (visit.human) {
-			doc.days[day()] = (doc.days[day()] ?? 0) + 1;
+			doc.days[day] = (doc.days[day] ?? 0) + 1;
 			if (visit.qr) doc.qr++;
 			if (visit.country) doc.countries[visit.country] = (doc.countries[visit.country] ?? 0) + 1;
 			if (visit.refererHost && Object.keys(doc.referrers).length < 50) doc.referrers[visit.refererHost] = (doc.referrers[visit.refererHost] ?? 0) + 1;
@@ -293,10 +368,12 @@ export async function count(ctx: PluginContext, id: string, visit: Visit) {
 }
 
 /** Daily clicks for the last `days` days, from at most two monthly documents per month spanned. */
-export async function report(ctx: PluginContext, id: string, days = 30) {
+export async function report(ctx: PluginContext, id: string, days = 30, tz = "UTC") {
 	const { stats } = stores(ctx);
-	const since = new Date(Date.now() - (days - 1) * 86_400_000);
-	const res = await stats.query({ where: { linkId: id, month: { gte: month(since) } }, limit: 24 });
+	// Calendar days counted back from today in the site's time zone (no DST drift).
+	const today = Date.parse(`${localDate(new Date(), tz)}T00:00:00Z`);
+	const dates = Array.from({ length: days }, (_, i) => new Date(today - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10));
+	const res = await stats.query({ where: { linkId: id, month: { gte: dates[0]!.slice(0, 7) } }, limit: 24 });
 	const byMonth = new Map(res.items.map((m) => [m.data.month, m.data]));
 	const series: Array<[string, number]> = [];
 	let qr = 0;
@@ -309,17 +386,15 @@ export async function report(ctx: PluginContext, id: string, days = 30) {
 		for (const [k, v] of Object.entries(m.countries)) countries[k] = (countries[k] ?? 0) + v;
 		for (const [k, v] of Object.entries(m.referrers)) referrers[k] = (referrers[k] ?? 0) + v;
 	}
-	for (let i = days - 1; i >= 0; i--) {
-		const d = new Date(Date.now() - i * 86_400_000);
-		series.push([d.toISOString().slice(0, 10), byMonth.get(month(d))?.days[day(d)] ?? 0]);
-	}
+	for (const d of dates) series.push([d, byMonth.get(d.slice(0, 7))?.days[d.slice(8, 10)] ?? 0]);
 	const top = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 5);
 	return { series, total: series.reduce((n, [, v]) => n + v, 0), qr, bots, countries: top(countries), referrers: top(referrers) };
 }
 
 /** The public address for a code, for QR codes and copy buttons. */
 export function publicUrl(s: Settings, siteUrl: string, scope: string, code: string) {
-	const origins = json<Record<string, string>>(s.scopeOrigins, {});
-	const origin = (scope && origins[scope]) || s.publicOrigin || siteUrl;
+	const origins = json<Record<string, unknown>>(s.scopeOrigins, {});
+	const own = scope && origins && typeof origins === "object" ? origins[scope] : null;
+	const origin = (typeof own === "string" && isUrl(own) ? own : "") || s.publicOrigin || siteUrl;
 	return `${origin.replace(/\/$/, "")}${s.prefix}${code}`;
 }

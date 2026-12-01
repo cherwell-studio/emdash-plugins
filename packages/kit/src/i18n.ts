@@ -24,13 +24,14 @@ export function translator(catalogues: Catalogues, locale?: string | null) {
 		rules = new Intl.PluralRules("en");
 	}
 	return (key: string, vars: Record<string, string | number> = {}): string => {
-		let template = chain.find((c) => key in c)?.[key] ?? key;
+		// Own keys only: "constructor" or "toString" must not find Object.prototype's.
+		let template = chain.find((c) => Object.hasOwn(c, key) && typeof c[key] === "string")?.[key] ?? key;
 		if (template.includes("|") && typeof vars.n === "number") {
 			const forms = template.split("|");
 			const rule = rules.select(vars.n);
 			template = forms.length === 6 ? forms[FORMS.indexOf(rule)]! : rule === "one" ? forms[0]! : forms[forms.length - 1]!;
 		}
-		return template.replace(/\{(\w+)\}/g, (_, k: string) => (k in vars ? String(vars[k]) : `{${k}}`));
+		return template.replace(/\{(\w+)\}/g, (_, k: string) => (Object.hasOwn(vars, k) ? String(vars[k]) : `{${k}}`));
 	};
 }
 
@@ -41,19 +42,31 @@ export function localeOf(routeCtx: { ui?: { locale?: string } } | undefined): st
 	return routeCtx?.ui?.locale ?? "en";
 }
 
-/** Format money from minor units, by currency and locale. */
+/**
+ * Format money from minor units, by currency and locale. Minor units follow the currency (ISO 4217): pence
+ * and cents are hundredths, yen have none, dinars are thousandths.
+ */
 export function money(minor: number, currency: string, locale = "en-GB"): string {
 	try {
-		return new Intl.NumberFormat(locale, { style: "currency", currency }).format(minor / 100);
+		const format = new Intl.NumberFormat(locale, { style: "currency", currency });
+		const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
+		return format.format(minor / 10 ** digits);
 	} catch {
 		return `${(minor / 100).toFixed(2)} ${currency}`;
 	}
 }
 
-export function when(iso: string | null | undefined, locale = "en-GB"): string {
+/**
+ * A date (`YYYY-MM-DD`) or timestamp for people. A plain date is a calendar day, so it's shown as that day
+ * whatever the runtime's time zone; a timestamp is shown in `timeZone` (default: the runtime's, which is UTC
+ * in a Worker).
+ */
+export function when(iso: string | null | undefined, locale = "en-GB", timeZone?: string): string {
 	if (!iso) return "";
 	try {
-		return new Intl.DateTimeFormat(locale, { dateStyle: "medium", ...(iso.length > 10 ? { timeStyle: "short" } : {}) }).format(new Date(iso));
+		const dateOnly = iso.length <= 10;
+		const zone = dateOnly ? "UTC" : timeZone;
+		return new Intl.DateTimeFormat(locale, { dateStyle: "medium", ...(dateOnly ? {} : { timeStyle: "short" }), ...(zone ? { timeZone: zone } : {}) }).format(new Date(iso));
 	} catch {
 		return iso.slice(0, 16).replace("T", " ");
 	}

@@ -101,9 +101,34 @@ export const SETTINGS = {
 	awinApiToken: "",
 	impactAuthToken: "",
 	tiqetsApiToken: "",
+	/** How a date written with slashes reads: "mdy" (02/11/2026 is 11 February) or "dmy" (2 November). */
+	dateOrder: "mdy",
+	/** Days between checks of one managed link's destination. */
+	healthDays: 7,
+	/** Days to keep delivered and failed webhook records. */
+	deliveryDays: 30,
 };
 export type Settings = typeof SETTINGS;
-export const settings = (ctx: PluginContext) => loadSettings(ctx, SETTINGS);
+
+const clamp = (n: number, min: number, max: number, fallback: number) => (Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback);
+
+/** Settings with defaults, held to the ranges the manifest declares (a value stored through the API isn't checked). */
+export async function settings(ctx: PluginContext): Promise<Settings> {
+	const s = await loadSettings(ctx, SETTINGS);
+	const prefix = String(s.prefix).trim();
+	const currency = String(s.currency).trim().toUpperCase();
+	return {
+		...s,
+		prefix: /^\/?[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*\/?$/.test(prefix) ? `/${prefix.replace(/^\/|\/$/g, "")}/` : SETTINGS.prefix,
+		currency: /^[A-Z]{3}$/.test(currency) ? currency : SETTINGS.currency,
+		clickDays: clamp(s.clickDays, 30, 800, SETTINGS.clickDays),
+		auditDays: clamp(s.auditDays, 30, 3650, SETTINGS.auditDays),
+		syncDays: clamp(s.syncDays, 1, 90, SETTINGS.syncDays),
+		healthDays: clamp(s.healthDays, 1, 90, SETTINGS.healthDays),
+		deliveryDays: clamp(s.deliveryDays, 1, 365, SETTINGS.deliveryDays),
+		dateOrder: s.dateOrder === "dmy" ? "dmy" : "mdy",
+	};
+}
 
 export const EVENTS = ["affiliates.programme.saved", "affiliates.link.created", "affiliates.link.retired", "affiliates.conversion.created", "affiliates.conversion.updated", "affiliates.import.finished"];
 
@@ -111,11 +136,6 @@ export const EVENTS = ["affiliates.programme.saved", "affiliates.link.created", 
 export const accountKey = (network: string) => `account:${network}`;
 
 export const day = (d = new Date()) => d.toISOString().slice(0, 10);
-export function daysAgo(n: number, from = new Date()): string {
-	const d = new Date(from);
-	d.setUTCDate(d.getUTCDate() - n);
-	return day(d);
-}
 
 /** Active: status active and today (UTC) within its optional dates. */
 export function isActive(p: Programme, today = day()): boolean {

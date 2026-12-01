@@ -7,10 +7,14 @@
 	"license": "MIT",
 	"scripts": {
 		"typecheck": "tsc --noEmit",
-		"test": "vitest run"
+		"test": "vitest run",
+		"coverage": "vitest run --coverage"
 	},
 	"devDependencies": {
+		"@cherwell/emdash-testing": "workspace:*",
 		"@emdash-cms/blocks": "catalog:",
+		"@types/node": "catalog:",
+		"@vitest/coverage-v8": "catalog:",
 		"emdash": "catalog:",
 		"typescript": "catalog:",
 		"vitest": "catalog:",

@@ -1,7 +1,7 @@
 import type { StorageCollection } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 
-import { type FieldDef, json, list, loadSettings } from "@cherwell/emdash-kit";
+import { type FieldDef, fieldDefs, json, list, loadSettings } from "@cherwell/emdash-kit";
 
 // ── Records ────────────────────────────────────────────────────────────────
 
@@ -176,14 +176,53 @@ export const SETTINGS = {
 	claimDays: 365,
 	orgFields: "",
 	personFields: "",
+	timeZone: "UTC",
+	contactRole: "contact",
+	reminderNote: "",
+	claimConfirmUrl: "/claim/confirm",
+	claimLinkDays: 7,
+	claimIpLimit: 20,
+	passMinutes: 15,
+	signInMinutes: 15,
+	inviteLimit: 20,
+	contactLimit: 10,
+	deliveryDays: 30,
 };
 export type Settings = typeof SETTINGS;
-export const settings = (ctx: PluginContext) => loadSettings(ctx, SETTINGS);
+
+/** Ranges for number settings, as in the manifest: an out-of-range stored value is clamped, never trusted. */
+const RANGES: Partial<Record<keyof Settings, [number, number]>> = {
+	termMonths: [1, 60],
+	graceDays: [0, 180],
+	claimAutoApprove: [0, 300],
+	callBudget: [10, 10_000],
+	auditDays: [30, 3650],
+	claimDays: [30, 3650],
+	claimLinkDays: [1, 30],
+	claimIpLimit: [1, 1000],
+	passMinutes: [1, 1440],
+	signInMinutes: [1, 1440],
+	inviteLimit: [1, 1000],
+	contactLimit: [1, 1000],
+	deliveryDays: [1, 365],
+};
+
+/** Settings with defaults, numbers clamped to their ranges and an unknown time zone replaced by UTC. */
+export async function settings(ctx: PluginContext): Promise<Settings> {
+	const s = await loadSettings(ctx, SETTINGS);
+	for (const [k, [min, max]] of Object.entries(RANGES) as Array<[keyof Settings, [number, number]]>) {
+		(s as Record<string, unknown>)[k] = Math.min(max, Math.max(min, Math.round(s[k] as number)));
+	}
+	if (!validTimeZone(s.timeZone)) s.timeZone = "UTC";
+	if (!s.claimConfirmUrl.startsWith("/") && !/^https:\/\//.test(s.claimConfirmUrl)) s.claimConfirmUrl = SETTINGS.claimConfirmUrl;
+	return s;
+}
 
 export const plansOf = (s: Settings) => list(s.plans);
 export const scopesOf = (s: Settings) => list(s.scopes);
-export const orgFieldDefs = (s: Settings) => json<FieldDef[]>(s.orgFields, []);
-export const personFieldDefs = (s: Settings) => json<FieldDef[]>(s.personFields, []);
+/** Custom field definitions; malformed JSON or definitions are dropped rather than breaking every save. */
+export const orgFieldDefs = (s: Settings): FieldDef[] => fieldDefs(s.orgFields);
+export const personFieldDefs = (s: Settings): FieldDef[] => fieldDefs(s.personFields);
 
 // ── Roles ──────────────────────────────────────────────────────────────────
 
@@ -202,8 +241,11 @@ export const DEFAULT_ROLES: Record<string, string[]> = {
 export const BASE_PERMISSIONS = ["profile.update", "organisation.update", "entries.update", "people.invite", "people.manage", "membership.view", "billing.view", "report.view", "notify"];
 
 export function roles(s: Settings): Record<string, string[]> {
-	const r = json<Record<string, string[]>>(s.roles, DEFAULT_ROLES);
-	return r && typeof r === "object" && Object.keys(r).length ? r : DEFAULT_ROLES;
+	const r = json<unknown>(s.roles, DEFAULT_ROLES);
+	if (!r || typeof r !== "object" || Array.isArray(r) || !Object.keys(r).length) return DEFAULT_ROLES;
+	// Every role must list its permissions as strings; anything else means the JSON is wrong, so use the defaults.
+	const ok = Object.values(r).every((p) => Array.isArray(p) && p.every((x) => typeof x === "string"));
+	return ok ? (r as Record<string, string[]>) : DEFAULT_ROLES;
 }
 
 export function permsFor(s: Settings, role: string): string[] {
@@ -219,7 +261,28 @@ export function rankOf(s: Settings, role: string): number {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-export const today = (now = new Date()) => now.toISOString().slice(0, 10);
+export function validTimeZone(tz: string): boolean {
+	try {
+		new Intl.DateTimeFormat("en", { timeZone: tz });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** Today's date (YYYY-MM-DD), in a time zone when given (UTC otherwise). */
+export function today(now = new Date(), timeZone = "UTC"): string {
+	if (timeZone === "UTC" || !validTimeZone(timeZone)) return now.toISOString().slice(0, 10);
+	const parts = Object.fromEntries(new Intl.DateTimeFormat("en", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).map((p) => [p.type, p.value]));
+	return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/** A real calendar date in YYYY-MM-DD form (not 2026-02-30 or 2026-13-01). */
+export function isDay(v: string): boolean {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+	const d = new Date(`${v}T00:00:00Z`);
+	return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 
 export function addDays(day: string, n: number): string {
 	const d = new Date(`${day}T00:00:00Z`);

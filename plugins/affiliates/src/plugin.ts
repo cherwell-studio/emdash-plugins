@@ -5,6 +5,7 @@ import {
 	type Interaction,
 	Refusal,
 	actorOf,
+	budgetOf,
 	budgeted,
 	deliverDue,
 	fail,
@@ -102,19 +103,33 @@ const plugin: SandboxedPlugin = {
 			const ctx = budgeted(raw, `cron:${event.name}`);
 			const s = await settings(ctx);
 			setBudget(ctx, s.callBudget);
+			// Each task on its own: one that fails (a poison row, a storage error) must not stop the rest.
+			const step = async (name: string, fn: () => Promise<unknown>) => {
+				try {
+					await fn();
+				} catch (err) {
+					logFailure(ctx.log, `cron:${event.name}:${name}`, err);
+				}
+			};
 			if (event.name === "minute") {
-				await migrate(ctx, MIGRATIONS);
-				await workImport(ctx, s);
-				await runSync(ctx, s);
-				await deliverDue(ctx);
+				await step("migrate", () => migrate(ctx, MIGRATIONS));
+				await step("import", () => workImport(ctx, s));
+				await step("sync", () => runSync(ctx, s));
+				await step("webhooks", () => deliverDue(ctx));
+				await step("prune", async () => {
+					if (budgetOf(ctx).fits(4) && (await ctx.kv.get("prune:more"))) await prune(ctx, s, false);
+				});
+				await step("rateLimits", async () => {
+					if (budgetOf(ctx).fits(4)) await sweepRateLimits(ctx, 2, 1);
+				});
 			}
 			if (event.name === "daily") {
-				await prune(ctx, s);
-				await pruneAudit(ctx, s.auditDays);
-				await pruneDeliveries(ctx, 30);
-				await sweepRateLimits(ctx, 5);
-				if (s.healthChecks) await checkHealth(ctx, 4);
-				await scheduleSync(ctx, s);
+				await step("schedule", () => scheduleSync(ctx, s));
+				await step("audit", () => pruneAudit(ctx, s.auditDays));
+				await step("deliveries", () => pruneDeliveries(ctx, s.deliveryDays));
+				await step("rateLimits", () => sweepRateLimits(ctx, 5));
+				if (s.healthChecks) await step("health", () => checkHealth(ctx, s, 4));
+				await step("prune", () => prune(ctx, s));
 			}
 		},
 		/** Remember which programmes each entry's links reach (one KV write), for the Pages screen. */
@@ -283,7 +298,7 @@ const plugin: SandboxedPlugin = {
 			permission: "content:edit_any",
 			handler: route("admin", async (r, ctx) => {
 				const t = translator(strings, localeOf(r));
-				return handleAdmin(ctx, t, await settings(ctx), r.input as Interaction, actorOf(r, "admin"));
+				return handleAdmin(ctx, t, await settings(ctx), r.input as Interaction, actorOf(r, "admin"), (r.user?.role ?? 0) >= 50);
 			}),
 		},
 	},

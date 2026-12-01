@@ -41,6 +41,17 @@ Set under **Admin ▸ Plugins ▸ Short Links ▸ Settings**. Keys are what the 
 | `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process) |
 | `auditDays` | number (30–3650) | `365` | Keep the audit trail for (days) |
 | `linkFields` | string |  | Custom fields on links (JSON; see the README) |
+| `codeLength` | number (4–32) | `7` | Length of random codes |
+| `codeAlphabet` | string | `abcdefghjkmnpqrstuvwxyz23456789` | Characters random codes use (a-z and 0-9, at least 10) |
+| `reservedCodes` | string |  | Codes nobody can use (comma-separated, e.g. admin,login) |
+| `redirectStatus` | select (302, 307, 301, 308) | `302` | Redirect status for live links |
+| `repeatSeconds` | number (0–86400) | `60` | Don't count the same address again on a link for (seconds; 0 counts every click) |
+| `recordCountries` | boolean | `true` | Record visitors' countries |
+| `recordReferrers` | boolean | `true` | Record referring sites (hostnames) |
+| `timeZone` | string | `UTC` | Time zone for daily statistics and expiry dates (e.g. Europe/London) |
+| `qrLevel` | select (L, M, Q, H) | `M` | QR error correction |
+| `qrScale` | number (1–40) | `8` | QR pixels per module |
+| `qrMargin` | number (0–16) | `4` | QR quiet zone (modules) |
 
 ## Storage
 
@@ -53,6 +64,7 @@ Plugin-owned collections (EmDash plugin storage), with their indexes.
 | `audit` | `at`, `target`, `actor`, `target+at` |  |
 | `webhooks` | `createdAt` |  |
 | `deliveries` | `status`, `createdAt`, `status+nextAt` |  |
+| `rate_limits` | `expiresAt` |  |
 
 ## Admin pages
 

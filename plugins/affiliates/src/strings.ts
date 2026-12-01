@@ -99,6 +99,7 @@ export const strings: Catalogues = {
 		"col.result": "Result",
 		"widget.clicks": "Clicks, 30 days",
 		"widget.commission": "Commission, 30 days",
+		"error.FORBIDDEN": "Only administrators can do that.",
 		"error.INVALID_INPUT": "Check the fields.",
 		"error.NOT_FOUND": "Not found.",
 		"error.UNKNOWN_NETWORK": "Choose a network.",

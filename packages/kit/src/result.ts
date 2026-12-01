@@ -18,7 +18,7 @@ export function parse<T>(schema: ZodType<T>, input: unknown): { ok: true; data: 
 	const r = schema.safeParse(input ?? {});
 	if (r.success) return { ok: true, data: r.data };
 	const fields: Record<string, string> = {};
-	for (const issue of r.error.issues) fields[issue.path.join(".") || "_"] = issue.code;
+	for (const issue of r.error.issues) fields[issue.path.map(String).join(".") || "_"] = issue.code;
 	return fail("INVALID_INPUT", fields);
 }
 
@@ -42,12 +42,17 @@ export async function safe<T>(log: { error(msg: string, data?: unknown): void },
 
 /**
  * Log an unexpected failure for operators: the error's type, a trimmed
- * message with anything address-shaped masked, and the top stack frame.
+ * message with anything address-shaped, URL query strings and bearer tokens masked, and the top stack frame.
  * Never the input.
  */
 export function logFailure(log: { error(msg: string, data?: unknown): void }, where: string, err: unknown) {
 	const e = err instanceof Error ? err : new Error(String(err));
-	const message = e.message.replace(/[^\s@]+@[^\s@]+/g, "<email>").slice(0, 200);
+	const message = String(e.message ?? "")
+		// Query strings and fragments carry tokens and keys; bearer tokens are credentials.
+		.replace(/(\bhttps?:\/\/[^\s?#]*)[?#]\S*/gi, "$1?<redacted>")
+		.replace(/\b(bearer|basic)\s+\S+/gi, "$1 <redacted>")
+		.replace(/[^\s@]+@[^\s@]+/g, "<email>")
+		.slice(0, 200);
 	const frame = (e.stack ?? "").split("\n").find((l) => l.trim().startsWith("at "))?.trim().slice(0, 200);
 	log.error("Unexpected failure", { where, name: e.name, message, frame });
 }

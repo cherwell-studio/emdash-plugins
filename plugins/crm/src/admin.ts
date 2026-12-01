@@ -5,7 +5,7 @@ import { type Block, type Interaction, type T, type View, Refusal, blocks as b, 
 import { decideClaim } from "./claims";
 import { enqueue, progress, work } from "./importer";
 import { TermInput, cancelTerm, markPaid, recordTerm, runRenewals } from "./memberships";
-import { type OrgStatus, type Settings, addDays, orgFieldDefs, plansOf, roles, scopesOf, stores, today } from "./model";
+import { type OrgStatus, type Settings, addDays, isDay, orgFieldDefs, plansOf, roles, scopesOf, stores, today } from "./model";
 import { erasePerson } from "./privacy";
 import { OrgInput, addTask, addToOrganisation, completeTask, createOrganisation, currentLinks, ensurePerson, logActivity, personByEmail, setRole, updateOrganisation } from "./records";
 
@@ -241,7 +241,7 @@ async function orgView(ctx: PluginContext, t: T, s: Settings, orgId: string): Pr
 							fields: [
 								e.select("plan", t("field.plan"), plans.map((p) => ({ label: p, value: p })), { initialValue: plans[0] ?? "" }),
 								...(scopes.length ? [e.select("scope", t("field.scope"), scopes.map((x) => ({ label: x, value: x })), { initialValue: scopes[0] ?? "" })] : []),
-								e.dateInput("startsOn", t("field.startsOn"), { initialValue: today() }),
+								e.dateInput("startsOn", t("field.startsOn"), { initialValue: today(new Date(), s.timeZone) }),
 								e.numberInput("amount", `${t("field.amount")} (${s.currency})`, { min: 0 }),
 								e.textInput("invoiceRef", t("field.invoiceRef")),
 								e.toggle("paid", t("field.paid")),
@@ -289,7 +289,7 @@ async function orgView(ctx: PluginContext, t: T, s: Settings, orgId: string): Pr
 					blocks: [
 						b.table({ columns: [{ key: "task", label: t("col.task") }, { key: "due", label: t("col.due") }], rows: open.items.map(({ data }) => ({ task: data.title, due: data.dueOn })), pageActionId: "tasks_tab", emptyText: t("tasks.empty") }),
 						...(open.items.length ? [b.actions(open.items.slice(0, 5).map((x) => e.button("task_done", `${t("tasks.done")}: ${x.data.title.slice(0, 30)}`, { value: x.id })))] : []),
-						b.form({ blockId: "add_task", fields: [e.textInput("title", t("field.task")), e.dateInput("dueOn", t("field.dueOn"), { initialValue: addDays(today(), 7) })], submit: { label: t("tasks.add"), actionId: `task:${orgId}` } }),
+						b.form({ blockId: "add_task", fields: [e.textInput("title", t("field.task")), e.dateInput("dueOn", t("field.dueOn"), { initialValue: addDays(today(new Date(), s.timeZone), 7) })], submit: { label: t("tasks.add"), actionId: `task:${orgId}` } }),
 					],
 				},
 			]),
@@ -308,7 +308,7 @@ async function orgView(ctx: PluginContext, t: T, s: Settings, orgId: string): Pr
 async function renewalsView(ctx: PluginContext, t: T, s: Settings): Promise<View> {
 	const { memberships, orgs, people } = stores(ctx);
 	const [soon, active, pending, lapsed, last] = await Promise.all([
-		memberships.query({ where: { status: "active", renewsOn: { lte: addDays(today(), 90) } }, orderBy: { renewsOn: "asc" }, limit: 50 }),
+		memberships.query({ where: { status: "active", renewsOn: { lte: addDays(today(new Date(), s.timeZone), 90) } }, orderBy: { renewsOn: "asc" }, limit: 50 }),
 		memberships.count({ status: "active" }),
 		memberships.count({ status: "pending" }),
 		memberships.count({ status: "lapsed" }),
@@ -411,11 +411,11 @@ async function claimsView(ctx: PluginContext, t: T): Promise<View> {
 	return { blocks: out };
 }
 
-async function tasksView(ctx: PluginContext, t: T, userId: string | null): Promise<View> {
+async function tasksView(ctx: PluginContext, t: T, s: Settings, userId: string | null): Promise<View> {
 	const { tasks, orgs } = stores(ctx);
 	const open = await tasks.query({ where: { done: false }, orderBy: { dueOn: "asc" }, limit: 50 });
 	const names = await orgs.getMany(open.items.map((x) => x.data.orgId).filter((x): x is string => !!x));
-	const day = today();
+	const day = today(new Date(), s.timeZone);
 	return {
 		blocks: [
 			b.header(t("tasks.title")),
@@ -436,7 +436,7 @@ async function tasksView(ctx: PluginContext, t: T, userId: string | null): Promi
 				emptyText: t("tasks.empty"),
 			}),
 			...(open.items.length ? [b.actions(open.items.slice(0, 8).map((x) => e.button("task_done", `${t("tasks.done")}: ${x.data.title.slice(0, 30)}`, { value: x.id })))] : []),
-			b.form({ blockId: "add_task", fields: [e.textInput("title", t("field.task")), e.dateInput("dueOn", t("field.dueOn"), { initialValue: addDays(today(), 7) })], submit: { label: t("tasks.add"), actionId: "task:" } }),
+			b.form({ blockId: "add_task", fields: [e.textInput("title", t("field.task")), e.dateInput("dueOn", t("field.dueOn"), { initialValue: addDays(day, 7) })], submit: { label: t("tasks.add"), actionId: "task:" } }),
 		],
 	};
 }
@@ -453,7 +453,8 @@ async function importView(ctx: PluginContext, t: T): Promise<View> {
 	return { blocks: out };
 }
 
-async function privacyView(ctx: PluginContext, t: T, found?: { email: string; token: string } | null, notFound = false): Promise<View> {
+async function privacyView(ctx: PluginContext, t: T, isAdmin: boolean, found?: { email: string; token: string } | null, notFound = false): Promise<View> {
+	if (!isAdmin) return { blocks: [b.header(t("privacy.title")), b.banner({ title: t("privacy.adminsOnly"), variant: "alert" })] };
 	const out: Block[] = [
 		b.header(t("privacy.title")),
 		b.context(t("privacy.intro")),
@@ -472,13 +473,14 @@ async function privacyView(ctx: PluginContext, t: T, found?: { email: string; to
 	return { blocks: out };
 }
 
-async function widget(ctx: PluginContext, t: T): Promise<View> {
+async function widget(ctx: PluginContext, t: T, s: Settings): Promise<View> {
 	const { orgs, memberships, claims, tasks } = stores(ctx);
+	const day = today(new Date(), s.timeZone);
 	const [members, renewing, toReview, due] = await Promise.all([
 		orgs.count({ status: "active" }),
-		memberships.count({ status: "active", renewsOn: { lte: addDays(today(), 30) } }),
+		memberships.count({ status: "active", renewsOn: { lte: addDays(day, 30) } }),
 		claims.count({ status: "verified" }),
-		tasks.count({ done: false, dueOn: { lte: today() } }),
+		tasks.count({ done: false, dueOn: { lte: day } }),
 	]);
 	return {
 		blocks: [
@@ -494,8 +496,18 @@ async function widget(ctx: PluginContext, t: T): Promise<View> {
 
 // ── Dispatcher ─────────────────────────────────────────────────────────────
 
-export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Interaction, actor: string, actorName: string | null): Promise<View> {
-	const kit = await kitInteraction(ctx, t, i, EVENTS);
+/**
+ * `role` is the EmDash role of the person using the admin. Data requests are for administrators
+ * (50 and above), like the privacy routes: the admin route itself only needs `content:edit_any`.
+ */
+// Every view is awaited inside the try below, so a refusal while rendering (e.g. a record that no longer
+// exists) becomes an error toast rather than escaping as a failed request.
+export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Interaction, actor: string, actorName: string | null, role = 0): Promise<View> {
+	const isAdmin = role >= 50;
+	const adminOnly = () => {
+		if (!isAdmin) throw new Refusal("FORBIDDEN");
+	};
+	const kit = await kitInteraction(ctx, t, i, EVENTS, { role });
 	if (kit) return kit;
 	const toast = (view: View, ok: boolean, message: string): View => ({ ...view, toast: { type: ok ? "success" : "error", message } });
 	let back: () => Promise<View> = () => orgsView(ctx, t, s);
@@ -503,27 +515,27 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 		if (i.type === "page_load") {
 			switch (i.page) {
 				case "widget:overview":
-					return widget(ctx, t);
+					return await widget(ctx, t, s);
 				case "/renewals":
-					return renewalsView(ctx, t, s);
+					return await renewalsView(ctx, t, s);
 				case "/claims":
-					return claimsView(ctx, t);
+					return await claimsView(ctx, t);
 				case "/tasks":
-					return tasksView(ctx, t, actor);
+					return await tasksView(ctx, t, s, actor);
 				case "/import":
-					return importView(ctx, t);
+					return await importView(ctx, t);
 				case "/privacy":
-					return privacyView(ctx, t);
+					return await privacyView(ctx, t, isAdmin);
 			}
-			return orgsView(ctx, t, s);
+			return await orgsView(ctx, t, s);
 		}
 		if (i.type === "block_action") {
 			const v = typeof i.value === "string" ? i.value : "";
 			switch (i.action_id) {
 				case "orgs_page":
-					return orgsView(ctx, t, s, {}, cursorOf(i));
+					return await orgsView(ctx, t, s, {}, cursorOf(i));
 				case "back":
-					return orgsView(ctx, t, s);
+					return await orgsView(ctx, t, s);
 				case "run_renewals": {
 					const r = await runRenewals(ctx, s);
 					return toast(await renewalsView(ctx, t, s), true, t("renewals.ran", r));
@@ -546,21 +558,23 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 					const [orgId = "", ref] = v.split("|");
 					const org = await stores(ctx).orgs.get(orgId);
 					if (org) await updateOrganisation(ctx, s, orgId, { entries: org.entries.filter((x) => x !== ref) }, actor);
-					return orgView(ctx, t, s, orgId);
+					return await orgView(ctx, t, s, orgId);
 				}
 				case "task_done": {
 					const task = await stores(ctx).tasks.get(v);
 					await completeTask(ctx, v, actor);
-					return task?.orgId ? orgView(ctx, t, s, task.orgId) : tasksView(ctx, t, actor);
+					return task?.orgId ? await orgView(ctx, t, s, task.orgId) : await tasksView(ctx, t, s, actor);
 				}
 				case "import_work":
 					await work(ctx, s);
-					return importView(ctx, t);
+					return await importView(ctx, t);
 				case "privacy_erase":
+					back = () => privacyView(ctx, t, isAdmin);
+					adminOnly();
 					await erasePerson(ctx, s, v, actor);
-					return toast(await privacyView(ctx, t), true, t("people.erased"));
+					return toast(await privacyView(ctx, t, isAdmin), true, t("people.erased"));
 			}
-			return orgsView(ctx, t, s);
+			return await orgsView(ctx, t, s);
 		}
 
 		const v = (i.values ?? {}) as Record<string, unknown>;
@@ -568,9 +582,9 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 		if (target) back = () => orgView(ctx, t, s, target);
 		switch (action) {
 			case "filter":
-				return orgsView(ctx, t, s, { q: str(v.q), status: str(v.status), tag: str(v.tag) });
+				return await orgsView(ctx, t, s, { q: str(v.q), status: str(v.status), tag: str(v.tag) });
 			case "open_org":
-				return orgView(ctx, t, s, str(v.orgId));
+				return await orgView(ctx, t, s, str(v.orgId));
 			case "add_org": {
 				const p = OrgInput.safeParse(orgInputFrom(v));
 				if (!p.success) throw new Refusal("INVALID_INPUT");
@@ -586,8 +600,8 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 			case "add_person": {
 				const email = str(v.email).toLowerCase();
 				if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Refusal("INVALID_INPUT");
-				const person = await ensurePerson(ctx, s, { email, name: str(v.name) || undefined }, actor);
-				await addToOrganisation(ctx, target, person.id, { role: str(v.role) || "contact", jobTitle: str(v.jobTitle) || null, primary: v.primary === true }, actor);
+				const person = await ensurePerson(ctx, s, { email, name: str(v.name) || undefined }, actor, true);
+				await addToOrganisation(ctx, target, person.id, { role: str(v.role) || s.contactRole, jobTitle: str(v.jobTitle) || null, primary: v.primary === true }, actor);
 				return toast(await orgView(ctx, t, s, target), true, t("people.added"));
 			}
 			case "role": {
@@ -608,19 +622,21 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 			}
 			case "note":
 				if (str(v.text)) await logActivity(ctx, target, { kind: (["note", "call", "email", "meeting"].includes(str(v.kind)) ? str(v.kind) : "note") as "note", text: str(v.text), by: actor, byName: actorName, visibleToMember: v.visible === true });
-				return orgView(ctx, t, s, target);
+				return await orgView(ctx, t, s, target);
 			case "link_entry": {
 				const ref = str(v.ref);
 				const org = await stores(ctx).orgs.get(target);
 				if (!org) throw new Refusal("NOT_FOUND");
 				if (!/^[a-z][a-z0-9_]*:[A-Za-z0-9_-]{1,64}$/.test(ref)) throw new Refusal("INVALID_INPUT");
 				if (!org.entries.includes(ref)) await updateOrganisation(ctx, s, target, { entries: [...org.entries, ref] }, actor);
-				return orgView(ctx, t, s, target);
+				return await orgView(ctx, t, s, target);
 			}
 			case "task": {
 				if (!str(v.title)) throw new Refusal("INVALID_INPUT");
-				await addTask(ctx, { title: str(v.title), dueOn: str(v.dueOn) || addDays(today(), 7), orgId: target || null, assignee: actor }, actor);
-				return toast(target ? await orgView(ctx, t, s, target) : await tasksView(ctx, t, actor), true, t("tasks.added"));
+				const dueOn = str(v.dueOn) || addDays(today(new Date(), s.timeZone), 7);
+				if (!isDay(dueOn)) throw new Refusal("INVALID_INPUT");
+				await addTask(ctx, { title: str(v.title), dueOn, orgId: target || null, assignee: actor }, actor);
+				return toast(target ? await orgView(ctx, t, s, target) : await tasksView(ctx, t, s, actor), true, t("tasks.added"));
 			}
 			case "decide_claim":
 				back = () => claimsView(ctx, t);
@@ -633,14 +649,15 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 				return toast(await importView(ctx, t), true, t("import.queued", { count: n }));
 			}
 			case "privacy_find": {
-				back = () => privacyView(ctx, t);
+				back = () => privacyView(ctx, t, isAdmin);
+				adminOnly();
 				const email = str(v.email).toLowerCase();
 				const found = (await personByEmail(ctx, email)) || (await stores(ctx).claims.query({ where: { email }, limit: 1 })).items.length;
-				if (!found) return privacyView(ctx, t, null, true);
-				return privacyView(ctx, t, { email, token: await signLink(ctx, "privacy", email, 600) });
+				if (!found) return await privacyView(ctx, t, isAdmin, null, true);
+				return await privacyView(ctx, t, isAdmin, { email, token: await signLink(ctx, "privacy", email, 600) });
 			}
 		}
-		return orgsView(ctx, t, s);
+		return await orgsView(ctx, t, s);
 	} catch (err) {
 		const code = err instanceof Refusal ? err.code : "INTERNAL";
 		if (!(err instanceof Refusal)) ctx.log.error("CRM admin action failed", { action: i.type === "page_load" ? i.page : i.action_id });

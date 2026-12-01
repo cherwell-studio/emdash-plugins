@@ -70,6 +70,7 @@ export const strings: Catalogues = {
 		"error.ENTRY_NOT_FOUND": "There's no entry with that id.",
 		"error.CODE_INVALID": "Codes are 3 to 32 lowercase letters, numbers and hyphens.",
 		"error.CODE_TAKEN": "That code is already in use.",
+		"error.CODE_RESERVED": "That code is reserved. Choose another.",
 		"error.CODE_EXHAUSTED": "Couldn't find a free random code. Try again or choose one.",
 		"error.NOT_FOUND": "That link no longer exists.",
 		"error.INVALID_INPUT": "Check the highlighted fields.",

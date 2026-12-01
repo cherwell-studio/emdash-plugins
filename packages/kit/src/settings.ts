@@ -1,11 +1,20 @@
 import type { PluginContext } from "emdash/plugin";
 
+const TRUE = new Set(["true", "1", "on", "yes"]);
+
 /**
  * All of a plugin's settings in one host call, with typed defaults. Read it
  * once per invocation and pass it down, rather than calling settings.get per
  * key (each get is a subrequest in the sandbox).
  */
-export async function loadSettings<T extends Record<string, unknown>>(ctx: PluginContext, defaults: T): Promise<T> {
+export type SettingBounds<T> = Partial<Record<keyof T, { min?: number; max?: number }>>;
+
+/**
+ * `bounds` clamps numeric settings into range (the host doesn't range-check values saved through its
+ * API): `loadSettings(ctx, { auditDays: 365 }, { auditDays: { min: 1, max: 3650 } })`. Without bounds,
+ * nothing is clamped. A value that isn't a number keeps the default.
+ */
+export async function loadSettings<T extends Record<string, unknown>>(ctx: PluginContext, defaults: T, bounds?: SettingBounds<T>): Promise<T> {
 	let rows: Array<{ key: string; value: unknown }>;
 	try {
 		rows = await ctx.settings.list();
@@ -31,9 +40,14 @@ export async function loadSettings<T extends Record<string, unknown>>(ctx: Plugi
 		if (!(k in defaults) || value === null || value === undefined || value === "") continue;
 		const d = defaults[k];
 		if (typeof d === "number") {
-			const n = Number(value);
-			if (Number.isFinite(n)) out[k] = n;
-		} else if (typeof d === "boolean") out[k] = value === true || value === "true";
+			// Only numbers and numeric strings: Number("  "), Number(true) and Number([]) would all pass as 0 or 1.
+			const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value.trim()) : Number.NaN;
+			const range = (bounds as Record<string, { min?: number; max?: number } | undefined> | undefined)?.[k];
+			const min = Number.isFinite(range?.min) ? range!.min! : -Infinity;
+			const max = Number.isFinite(range?.max) ? range!.max! : Infinity;
+			if (Number.isFinite(n)) out[k] = Math.min(Math.max(n, min), max);
+		} else if (typeof d === "boolean") out[k] = value === true || value === 1 || (typeof value === "string" && TRUE.has(value.trim().toLowerCase()));
+		else if (typeof d === "string" && (typeof value === "number" || typeof value === "boolean")) out[k] = String(value);
 		else out[k] = value;
 	}
 	return out as T;

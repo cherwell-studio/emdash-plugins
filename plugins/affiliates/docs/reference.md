@@ -37,13 +37,16 @@ Set under **Admin ▸ Plugins ▸ Affiliate Links ▸ Settings**. Keys are what 
 | `postbackSecret` | secret |  | Postback token (networks send it as ?token= or the X-Postback-Token header) |
 | `webhookSecret` | secret |  | Webhook signing secret |
 | `clickDays` | number (30–800) | `400` | Keep click records for (days; long enough for stays booked a year ahead) |
-| `healthChecks` | boolean | `true` | Check managed links' destinations weekly |
+| `healthChecks` | boolean | `true` | Check managed links' destinations (every healthDays days) |
 | `syncDays` | number (1–90) | `30` | Reporting APIs: days of transactions to read each sync |
 | `awinApiToken` | secret |  | Awin API token (to sync transactions daily) |
 | `impactAuthToken` | secret |  | Impact auth token (to sync actions daily) |
 | `tiqetsApiToken` | secret |  | Tiqets API token (to sync orders and refunds daily) |
 | `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process) |
 | `auditDays` | number (30–3650) | `365` | Keep the audit trail for (days) |
+| `dateOrder` | select (mdy, dmy) | `mdy` | Dates written with slashes in CSV exports and postbacks |
+| `healthDays` | number (1–90) | `7` | Check each managed link's destination every (days) |
+| `deliveryDays` | number (1–365) | `30` | Keep delivered and failed webhook records for (days) |
 
 ## Storage
 
@@ -59,6 +62,7 @@ Plugin-owned collections (EmDash plugin storage), with their indexes.
 | `audit` | `at`, `target`, `actor`, `target+at` |  |
 | `webhooks` | `createdAt` |  |
 | `deliveries` | `status`, `createdAt`, `status+nextAt` |  |
+| `rate_limits` | `expiresAt` |  |
 
 ## Admin pages
 

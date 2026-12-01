@@ -29,6 +29,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
+      - name: Coverage (95% lines, statements and functions; 90% branches)
+        run: pnpm coverage
       - name: Generated docs are up to date
         run: pnpm docs:check
       - name: Packages pack and their helpers load

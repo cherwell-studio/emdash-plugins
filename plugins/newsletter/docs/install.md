@@ -33,7 +33,7 @@ import { newsletter } from "@cherwell/emdash-newsletter/astro";
 export const POST = (ctx) => newsletter(ctx).subscribeFromForm();
 ```
 
-Forms post `email` and `topics` to it, then go to their `next` field or `/newsletter/thanks`.
+Forms post `email` and `topics` to it, then go to their `next` field or the **Thanks page** setting (`/newsletter/thanks`).
 
 - `/newsletter/confirm`: a button that posts `s` and `t` back, handled by `confirmFromForm()`.
 - `/newsletter/manage`: the preference centre, using `preferences()` and `updateFromForm()`.

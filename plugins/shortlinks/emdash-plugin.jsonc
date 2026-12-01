@@ -38,7 +38,8 @@
 		"stats": { "indexes": ["linkId", "month", ["linkId", "month"]] },
 		"audit": { "indexes": ["at", "target", "actor", ["target", "at"]] },
 		"webhooks": { "indexes": ["createdAt"] },
-		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] }
+		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] },
+		"rate_limits": { "indexes": ["expiresAt"] }
 	},
 
 	"admin": {
@@ -60,7 +61,38 @@
 			"statsMonths": { "type": "number", "label": "Keep click statistics for (months)", "default": 24, "min": 1, "max": 120 },
 			"callBudget": { "type": "number", "label": "Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process)", "default": 28, "min": 10, "max": 10000 },
 			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 365, "min": 30, "max": 3650 },
-			"linkFields": { "type": "string", "label": "Custom fields on links (JSON; see the README)", "multiline": true }
+			"linkFields": { "type": "string", "label": "Custom fields on links (JSON; see the README)", "multiline": true },
+			"codeLength": { "type": "number", "label": "Length of random codes", "default": 7, "min": 4, "max": 32 },
+			"codeAlphabet": { "type": "string", "label": "Characters random codes use (a-z and 0-9, at least 10)", "default": "abcdefghjkmnpqrstuvwxyz23456789" },
+			"reservedCodes": { "type": "string", "label": "Codes nobody can use (comma-separated, e.g. admin,login)" },
+			"redirectStatus": {
+				"type": "select",
+				"label": "Redirect status for live links",
+				"default": "302",
+				"options": [
+					{ "value": "302", "label": "302 Found (temporary)" },
+					{ "value": "307", "label": "307 Temporary Redirect" },
+					{ "value": "301", "label": "301 Moved Permanently" },
+					{ "value": "308", "label": "308 Permanent Redirect" }
+				]
+			},
+			"repeatSeconds": { "type": "number", "label": "Don't count the same address again on a link for (seconds; 0 counts every click)", "default": 60, "min": 0, "max": 86400 },
+			"recordCountries": { "type": "boolean", "label": "Record visitors' countries", "default": true },
+			"recordReferrers": { "type": "boolean", "label": "Record referring sites (hostnames)", "default": true },
+			"timeZone": { "type": "string", "label": "Time zone for daily statistics and expiry dates (e.g. Europe/London)", "default": "UTC" },
+			"qrLevel": {
+				"type": "select",
+				"label": "QR error correction",
+				"default": "M",
+				"options": [
+					{ "value": "L", "label": "Low (7%)" },
+					{ "value": "M", "label": "Medium (15%)" },
+					{ "value": "Q", "label": "Quartile (25%)" },
+					{ "value": "H", "label": "High (30%, for a logo over the code)" }
+				]
+			},
+			"qrScale": { "type": "number", "label": "QR pixels per module", "default": 8, "min": 1, "max": 40 },
+			"qrMargin": { "type": "number", "label": "QR quiet zone (modules)", "default": 4, "min": 0, "max": 16 }
 		}
 	}
 }

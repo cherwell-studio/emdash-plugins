@@ -9,6 +9,7 @@ import {
 	logFailure,
 	actorOf,
 	allow,
+	budgetOf,
 	budgeted,
 	deliverDue,
 	fail,
@@ -37,7 +38,7 @@ import { strings } from "./strings";
  * EmDash won't let a plugin route redirect off-site, so the site redirects.
  */
 
-type RouteCtx = { input: unknown; request: { url: string; method: string; headers: Record<string, string> }; requestMeta?: unknown; user?: { id: string }; ui?: { locale?: string } };
+type RouteCtx = { input: unknown; request: { url: string; method: string; headers: Record<string, string> }; requestMeta?: unknown; user?: { id: string; role?: number | null }; ui?: { locale?: string } };
 type Ctx = PluginContext;
 
 /** Every handler runs on a budgeted context, and unexpected errors never leak. */
@@ -61,31 +62,42 @@ function route(name: string, handler: (r: RouteCtx, ctx: Ctx) => Promise<unknown
  */
 const MIGRATIONS: Array<(ctx: Ctx) => Promise<boolean>> = [];
 
+/** Over-long visitor details are cut, never refused: a long user agent or query must not cost the redirect. */
+const clip = (n: number) => z.string().transform((v) => v.slice(0, n));
+/** A query string cut at a parameter boundary. */
+const clipQuery = z.string().transform((v) => (v.length <= 2000 ? v : v.slice(0, v.lastIndexOf("&", 2000) + 1 || 2000)));
+
 const ResolveInput = z.object({
 	code: z.string().trim().toLowerCase().max(32),
 	scope: z.string().trim().toLowerCase().max(40).optional().default(""),
-	query: z.string().max(2000).optional().default(""),
-	method: z.string().optional().default("GET"),
+	query: clipQuery.optional().default(""),
+	method: z.string().max(10).optional().default("GET"),
 	visitor: z
 		.object({
-			userAgent: z.string().max(500).nullable().optional(),
-			ip: z.string().max(64).nullable().optional(),
-			referer: z.string().max(2000).nullable().optional(),
-			country: z.string().max(2).nullable().optional(),
+			userAgent: clip(500).nullable().optional(),
+			ip: clip(64).nullable().optional(),
+			referer: clip(2000).nullable().optional(),
+			country: clip(2).nullable().optional(),
 			human: z.boolean().optional(),
 		})
 		.optional(),
 });
 
+const scopeField = z.string().trim().toLowerCase().max(40);
 const ListInput = z.object({
 	campaign: z.string().max(80).optional(),
 	status: z.enum(["active", "disabled"]).optional(),
-	scope: z.string().max(40).optional(),
+	scope: scopeField.optional(),
 	cursor: z.string().max(500).optional(),
 	limit: z.number().int().min(1).max(100).optional(),
 });
-const IdInput = z.object({ code: z.string().max(32), scope: z.string().max(40).optional().default("") });
+const IdInput = z.object({ code: z.string().trim().toLowerCase().max(32), scope: scopeField.optional().default("") });
 const UpdateRouteInput = IdInput.extend({ changes: UpdateInput });
+
+const countryOf = (c: string | null | undefined) => (c && /^[A-Za-z]{2}$/.test(c) ? c.toUpperCase() : null);
+
+/** The first day of the month `months` before now (UTC), as "YYYY-MM". */
+export const monthsAgo = (months: number, now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1)).toISOString().slice(0, 7);
 
 const hostOf = (u: string | null | undefined) => {
 	try {
@@ -111,15 +123,22 @@ const plugin: SandboxedPlugin = {
 				await migrate(ctx, MIGRATIONS);
 				await deliverDue(ctx);
 				await work(ctx, s);
+				// Repeat-click buckets: rows in the rate_limits collection, a few hundred a minute at most.
+				await sweepRateLimits(ctx, 0, 3);
 			}
 			if (event.name === "daily") {
 				await pruneDeliveries(ctx, 30);
 				await pruneAudit(ctx, s.auditDays);
-				await sweepRateLimits(ctx, 10);
-				const cutoff = new Date();
-				cutoff.setUTCMonth(cutoff.getUTCMonth() - s.statsMonths);
-				const old = await stores(ctx).stats.query({ where: { month: { lt: cutoff.toISOString().slice(0, 7) } }, limit: 50 });
-				if (old.items.length) await stores(ctx).stats.deleteMany(old.items.map((m) => m.id));
+				// Monthly statistics past retention, 100 per two calls while the budget lasts.
+				const { stats } = stores(ctx);
+				const cutoff = monthsAgo(s.statsMonths);
+				while (budgetOf(ctx).fits(6)) {
+					const old = await stats.query({ where: { month: { lt: cutoff } }, limit: 100 });
+					if (old.items.length) await stats.deleteMany(old.items.map((m) => m.id));
+					if (!old.hasMore) break;
+				}
+				// Then any rate-limit keys left in KV by versions before the rate_limits collection.
+				await sweepRateLimits(ctx, 1000, 5);
 			}
 		},
 	},
@@ -145,24 +164,31 @@ const plugin: SandboxedPlugin = {
 				if (!found) return ok({ status: "missing", url: s.fallback });
 				if (found.link.status !== "active" || expired(found.link)) return ok({ status: "inactive", url: s.fallback });
 				const { url, entry } = await destination(ctx, s, found.link, query);
-				if (method === "GET") {
+				if (method.toUpperCase() === "GET") {
 					try {
-						// A person's repeat visit within a minute isn't counted at all; bots are counted separately.
+						// A person's repeat visit inside the window isn't counted at all; bots are counted separately.
 						const person = visitor?.human === true;
-						const fresh = person ? await allow(ctx, `click:${found.id}`, visitor?.ip, 1, 60) : true;
-						if (fresh) await count(ctx, found.id, {
-							query,
-							method,
-							human: person,
-							qr: new URLSearchParams(query).get("qr") === "1",
-							country: visitor?.country ?? null,
-							refererHost: hostOf(visitor?.referer),
-						});
-					} catch {
+						const fresh = person && s.repeatSeconds > 0 ? await allow(ctx, `click:${found.id}`, visitor?.ip, 1, s.repeatSeconds) : true;
+						if (fresh)
+							await count(
+								ctx,
+								found.id,
+								{
+									query,
+									method,
+									human: person,
+									qr: new URLSearchParams(query).get("qr") === "1",
+									country: s.recordCountries ? countryOf(visitor?.country) : null,
+									refererHost: s.recordReferrers ? hostOf(visitor?.referer) : null,
+								},
+								s.timeZone,
+							);
+					} catch (err) {
 						// Counting must never cost the visitor their redirect.
+						logFailure(ctx.log, "route:resolve:count", err);
 					}
 				}
-				return ok({ status: "active", url, entry });
+				return ok({ status: "active", url, entry, redirect: Number(s.redirectStatus) });
 			}),
 		},
 
@@ -175,10 +201,11 @@ const plugin: SandboxedPlugin = {
 			handler: route("qr", async (r, ctx) => {
 				const target = await verifyLink(ctx, "qr", (r.input as Record<string, unknown>)?.t);
 				if (!target) return pluginResponse({ status: 403, headers: { "Content-Type": "text/plain" }, body: { kind: "text", value: "Link expired" } });
-				const q = qrcode(0, "M");
+				const s = await settings(ctx);
+				const q = qrcode(0, s.qrLevel as "L" | "M" | "Q" | "H");
 				q.addData(`${target}${target.includes("?") ? "&" : "?"}qr=1`);
 				q.make();
-				const png = await gridToPng((row, col) => q.isDark(row, col), q.getModuleCount(), 8, 4);
+				const png = await gridToPng((row, col) => q.isDark(row, col), q.getModuleCount(), s.qrScale, s.qrMargin);
 				return pluginResponse({ status: 200, headers: { "Content-Type": "image/png", "Content-Disposition": 'inline; filename="qr.png"' }, body: { kind: "bytes", value: png } as never });
 			}) as never,
 		},
@@ -191,9 +218,12 @@ const plugin: SandboxedPlugin = {
 			handler: route("export", async (r, ctx) => {
 				if (!(await verifyLink(ctx, "export", (r.input as Record<string, unknown>)?.t))) return pluginResponse({ status: 403, headers: { "Content-Type": "text/plain" }, body: { kind: "text", value: "Link expired" } });
 				const s = await settings(ctx);
+				// 100 links a call: 2,000 in a sandbox (28 calls), more when Host calls per run is raised for in-process installs.
+				setBudget(ctx, s.callBudget);
+				const pages = Math.min(500, Math.max(1, budgetOf(ctx).remaining() - 6));
 				const rows: Array<Record<string, unknown>> = [];
 				let cursor: string | undefined;
-				for (let page = 0; page < 20; page++) {
+				for (let page = 0; page < pages; page++) {
 					const res = await stores(ctx).links.query({ orderBy: { createdAt: "asc" }, limit: 100, cursor });
 					for (const l of res.items) {
 						const v = publicView(l.data, s);
@@ -227,9 +257,9 @@ const plugin: SandboxedPlugin = {
 				const p = parse(IdInput.extend({ days: z.number().int().min(1).max(366).optional() }), r.input);
 				if (!p.ok) return p;
 				const s = await settings(ctx);
-				const found = await find(ctx, p.data.scope, p.data.code.toLowerCase());
+				const found = await find(ctx, p.data.scope, p.data.code);
 				if (!found) return fail("NOT_FOUND");
-				return ok({ link: publicView(found.link, s), report: await report(ctx, found.id, p.data.days ?? 30) });
+				return ok({ link: publicView(found.link, s), report: await report(ctx, found.id, p.data.days ?? 30, s.timeZone) });
 			}),
 		},
 		"links/create": {
@@ -250,7 +280,7 @@ const plugin: SandboxedPlugin = {
 				const p = parse(UpdateRouteInput, r.input);
 				if (!p.ok) return p;
 				const s = await settings(ctx);
-				const link = await updateLink(ctx, s, linkId(p.data.scope, p.data.code.toLowerCase()), p.data.changes, actorOf(r));
+				const link = await updateLink(ctx, s, linkId(p.data.scope, p.data.code), p.data.changes, actorOf(r));
 				return ok({ link: publicView(link, s) });
 			}),
 		},
@@ -260,7 +290,7 @@ const plugin: SandboxedPlugin = {
 			handler: route("links/delete", async (r, ctx) => {
 				const p = parse(IdInput, r.input);
 				if (!p.ok) return p;
-				await deleteLink(ctx, await settings(ctx), linkId(p.data.scope, p.data.code.toLowerCase()), actorOf(r));
+				await deleteLink(ctx, await settings(ctx), linkId(p.data.scope, p.data.code), actorOf(r));
 				return ok({});
 			}),
 		},
@@ -269,7 +299,7 @@ const plugin: SandboxedPlugin = {
 			permission: "content:edit_any",
 			handler: route("admin", async (r, ctx) => {
 				const t = translator(strings, localeOf(r));
-				return handleAdmin(ctx, t, await settings(ctx), r.input as Interaction, actorOf(r, "admin"));
+				return handleAdmin(ctx, t, await settings(ctx), r.input as Interaction, actorOf(r, "admin"), r.user);
 			}),
 		},
 	},

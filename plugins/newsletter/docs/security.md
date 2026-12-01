@@ -7,6 +7,6 @@ Report a vulnerability privately through [GitHub security advisories](https://gi
 - `content:read`: collects newly published entries for digests and their public addresses
 - `network:request:unrestricted`: delivers webhooks to addresses the site owner enters
 
-**What it stores.** Its own plugin-storage collections (`subscribers`, `campaigns`, `sends`, `suppressions`, `audit`, `webhooks`, `deliveries`) and settings. Secrets are `secret` settings, encrypted by EmDash.
+**What it stores.** Its own plugin-storage collections (`subscribers`, `campaigns`, `sends`, `suppressions`, `audit`, `webhooks`, `deliveries`, `rate_limits`) and settings. Secrets are `secret` settings, encrypted by EmDash.
 
 **Public routes.** `subscribe`, `confirm`, `preferences`, `bounce`, `config`, `export`, `privacy/download` answer without a session and validate their input. Everything else needs an EmDash login with the permission listed in the [reference](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/newsletter/docs/reference.md).

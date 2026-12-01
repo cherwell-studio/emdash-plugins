@@ -36,8 +36,17 @@ const COUNTER = Symbol.for("cherwell.kit.budget");
 
 function wrap<T extends object>(target: T, counter: Counter, depth = 0): T {
 	return new Proxy(target, {
-		get(obj, prop, receiver) {
-			const value = Reflect.get(obj, prop, receiver);
+		get(obj, prop) {
+			// Getters run against the real object: one with private fields (or a Map's size) refuses a Proxy.
+			const value = Reflect.get(obj, prop);
+			// A non-configurable, read-only property must come back as it is (a Proxy invariant), so a frozen
+			// host object never throws; symbols (Symbol.iterator, toStringTag…) and Object.prototype's own
+			// methods (toString, hasOwnProperty…) aren't host calls, so they pass through uncounted.
+			const desc = Reflect.getOwnPropertyDescriptor(obj, prop);
+			if (desc && !desc.configurable && desc.writable === false) return value;
+			if (typeof prop === "symbol" || (prop in Object.prototype && value === (Object.prototype as Record<string, unknown>)[prop])) {
+				return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(obj) : value;
+			}
 			if (typeof value === "function") {
 				return (...args: unknown[]) => {
 					counter.used++;
@@ -71,14 +80,9 @@ export function budgetOf(ctx: PluginContext): Budget {
 	const c = (ctx as unknown as Record<symbol, Counter | undefined>)[COUNTER];
 	const used = c?.used ?? 0;
 	const limit = c?.limit ?? Number.MAX_SAFE_INTEGER;
-	return {
-		used,
-		limit,
-		remaining: () => ((ctx as unknown as Record<symbol, Counter | undefined>)[COUNTER]?.limit ?? limit) - ((ctx as unknown as Record<symbol, Counter | undefined>)[COUNTER]?.used ?? used),
-		fits(n: number) {
-			return this.remaining() - 1 >= n;
-		},
-	};
+	const remaining = () => (c?.limit ?? limit) - (c?.used ?? used);
+	// Closures rather than `this`, so `const { fits } = budgetOf(ctx)` works too.
+	return { used, limit, remaining, fits: (n: number) => remaining() - 1 >= n };
 }
 
 /**

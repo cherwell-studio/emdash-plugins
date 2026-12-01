@@ -19,15 +19,16 @@ export interface Caller {
 	name: string | null;
 }
 
-const PASS_SECONDS = 15 * 60;
-
-/** The caller's link to one organisation, or a refusal. Two host calls. */
+/**
+ * The caller's link to one organisation, or a refusal. Three host calls.
+ * An archived organisation is closed to its members, as `me` already hides it.
+ */
 async function membership(ctx: PluginContext, s: Settings, caller: Caller, orgId: string) {
 	const person = await personByEmail(ctx, caller.email);
 	if (!person) throw new Refusal("FORBIDDEN");
-	const link = await linkOf(ctx, orgId, person.id);
-	if (!link || link.data.until) throw new Refusal("FORBIDDEN");
-	return { person, link, perms: permsFor(s, link.data.role) };
+	const [link, org] = await Promise.all([linkOf(ctx, orgId, person.id), stores(ctx).orgs.get(orgId)]);
+	if (!link || link.data.until || !org || org.status === "archived") throw new Refusal("FORBIDDEN");
+	return { person, link, org, perms: permsFor(s, link.data.role) };
 }
 
 function need(perms: string[], perm: string) {
@@ -54,17 +55,15 @@ export async function me(ctx: PluginContext, s: Settings, caller: Caller) {
 		const perms = permsFor(s, l.data.role);
 		const plans = await activePlans(ctx, l.data.orgId);
 		const notify = perms.includes(s.notifyPermission) ? await notifyList(ctx, s, l.data.orgId, org.notifyEmails) : [];
-		const pass: MemberPass = { aud: "crm-member", v: 1, sub: caller.email, org: l.data.orgId, orgName: org.name, role: l.data.role, perms, plans, entries: org.entries, notify, iat: now, exp: now + PASS_SECONDS };
+		const pass: MemberPass = { aud: "crm-member", v: 1, sub: caller.email, org: l.data.orgId, orgName: org.name, role: l.data.role, perms, plans, entries: org.entries, notify, iat: now, exp: now + s.passMinutes * 60 };
 		out.push({ orgId: l.data.orgId, orgName: org.name, role: l.data.role, perms, plans, entries: org.entries, pass: s.passKey ? await signPass(pass, s.passKey) : null });
 	}
 	return { known: true, person: { name: person.data.name, email: person.data.email }, orgs: out };
 }
 
 export async function organisation(ctx: PluginContext, s: Settings, caller: Caller, orgId: string) {
-	const { perms, link } = await membership(ctx, s, caller, orgId);
-	const { orgs, people, memberships, activities } = stores(ctx);
-	const org = await orgs.get(orgId);
-	if (!org) throw new Refusal("NOT_FOUND");
+	const { perms, link, org } = await membership(ctx, s, caller, orgId);
+	const { people, memberships, activities } = stores(ctx);
 	const canPeople = perms.includes("people.manage") || perms.includes("people.invite");
 	const [links, terms, timeline] = await Promise.all([
 		canPeople ? currentLinks(ctx, { orgId }) : Promise.resolve([]),
@@ -115,11 +114,11 @@ export const Invite = z.object({
 export async function invite(ctx: PluginContext, s: Settings, caller: Caller, input: z.infer<typeof Invite>) {
 	const { perms, link: mine, person: inviter } = await membership(ctx, s, caller, input.orgId);
 	need(perms, "people.invite");
-	if (!(await allow(ctx, "invite", inviter.id, 20, 86_400))) throw new Refusal("RATE_LIMITED");
+	if (!(await allow(ctx, "invite", inviter.id, s.inviteLimit, 86_400))) throw new Refusal("RATE_LIMITED");
 	if (rankOf(s, input.role) === Number.MAX_SAFE_INTEGER) throw new Refusal("ROLE_UNKNOWN");
 	if (rankOf(s, input.role) < rankOf(s, mine.data.role)) throw new Refusal("ROLE_TOO_HIGH");
 	const actor = `member:${inviter.id}`;
-	const person = await ensurePerson(ctx, s, { email: input.email, name: input.name }, actor);
+	const person = await ensurePerson(ctx, s, { email: input.email, name: input.name }, actor, true);
 	await addToOrganisation(ctx, input.orgId, person.id, { role: input.role, jobTitle: input.jobTitle ?? null }, actor);
 	await logActivity(ctx, input.orgId, { kind: "member", text: `${input.name || input.email} was invited as ${input.role}`, by: actor, byName: inviter.data.name, visibleToMember: true });
 	return { email: input.email };
@@ -155,7 +154,7 @@ export const Contact = z.object({ orgId: z.string().min(1).max(40), message: z.s
 /** "Contact the team": a message on the organisation's timeline, and a webhook so staff hear about it. */
 export async function contactTeam(ctx: PluginContext, s: Settings, caller: Caller, input: z.infer<typeof Contact>) {
 	const { person } = await membership(ctx, s, caller, input.orgId);
-	if (!(await allow(ctx, "contact", person.id, 10, 86_400))) throw new Refusal("RATE_LIMITED");
+	if (!(await allow(ctx, "contact", person.id, s.contactLimit, 86_400))) throw new Refusal("RATE_LIMITED");
 	await logActivity(ctx, input.orgId, { kind: "member", text: input.message, by: `member:${person.id}`, byName: person.data.name, visibleToMember: true });
 	await audit(ctx, `member:${person.id}`, "member.contact", input.orgId);
 	await emit(ctx, "crm.member.message", { orgId: input.orgId, personId: person.id, name: person.data.name, message: input.message });

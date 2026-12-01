@@ -44,7 +44,16 @@ Some things only the site can do: answer on its own paths (`/s/<code>`, `/go/<sl
 
 ## Tests
 
-`vitest` with `@emdash-cms/plugin-test` builds each plugin and runs it through Worker Loader, EmDash's production sandbox wrapper and the host bridge, on workerd. Tests call routes, hooks and crons through the sandbox boundary, as EmDash would, rather than constructing a fake context. The call-budget check runs after every test.
+Each plugin has two test projects:
+
+- **sandbox** (`tests/*.test.ts`): `@emdash-cms/plugin-test` builds the plugin and runs it through Worker Loader, EmDash's production sandbox wrapper and the host bridge, on workerd. Tests call routes, hooks and crons through the sandbox boundary, as EmDash would. Every test fails if any invocation went over the call budget. These are the source of truth for host behaviour.
+- **unit** (`tests/unit/**`): the plugin's source imported directly in Node, run against `@cherwell/emdash-testing`, an in-memory `PluginContext` that follows the host's rules where they matter (storage refuses queries on fields the manifest doesn't index, cursor paging, revisions, guarded updates) and counts host calls. These are fast and are what coverage measures.
+
+`pnpm coverage` runs the unit projects with coverage. CI fails a package that drops below **95% of lines, statements and functions, or 90% of branches**. `packages/testing` has its own tests that pin the in-memory context to the host's behaviour.
+
+## Rate limits
+
+`allow()` keeps one bucket per subject (hashed, never stored in clear) and window. A plugin that declares a `rate_limits` storage collection (`{ "indexes": ["expiresAt"] }`) gets one reusable row per subject, and `sweepRateLimits()` removes 100 expired rows per two host calls, so a busy public route can't leave keys piling up. Without the collection, buckets fall back to KV keys, swept one at a time.
 
 ## Docs that can't drift
 

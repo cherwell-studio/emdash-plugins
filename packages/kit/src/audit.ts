@@ -1,6 +1,7 @@
 import type { StorageCollection } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 
+import { budgetOf } from "./budget";
 import { id } from "./crypto";
 
 /**
@@ -59,10 +60,22 @@ export async function recentAudit(ctx: PluginContext, limit = 50, cursor?: strin
 	return { items: res.items.map((i) => i.data), cursor: res.cursor, hasMore: res.hasMore };
 }
 
-/** Delete entries older than `days`, a bounded batch per call. */
-export async function pruneAudit(ctx: PluginContext, days: number) {
+/**
+ * Delete entries older than `days` (0, a negative or a non-number keeps everything), `batch` at a time
+ * (default 100, at most 100), for up to `rounds` rounds of two host calls while the call budget allows.
+ */
+export async function pruneAudit(ctx: PluginContext, days: number, batch = 100, rounds = 1) {
 	const c = col(ctx);
-	if (!c || days <= 0) return 0;
-	const old = await c.query({ where: { at: { lt: new Date(Date.now() - days * 86_400_000).toISOString() } }, limit: 100 });
-	return old.items.length ? c.deleteMany(old.items.map((i) => i.id)) : 0;
+	if (!c || !(days > 0)) return 0;
+	const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
+	const limit = Math.max(1, Math.min(100, Math.floor(batch) || 100));
+	const budget = budgetOf(ctx);
+	let removed = 0;
+	for (let i = 0; i < Math.max(1, rounds) && (i === 0 || budget.fits(2)); i++) {
+		const old = await c.query({ where: { at: { lt: cutoff } }, limit });
+		if (!old.items.length) break;
+		removed += await c.deleteMany(old.items.map((x) => x.id));
+		if (!old.hasMore) break;
+	}
+	return removed;
 }

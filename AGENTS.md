@@ -14,6 +14,7 @@ This repository holds Cherwell Studio's open-source EmDash CMS plugins: one pack
 - Declare every capability and host in `emdash-plugin.jsonc`, with a reason in the comment above `capabilities`.
 - Import shared code from `@cherwell/emdash-kit`. It's bundled at build time; never add it as a runtime dependency.
 - Stay within the call budget. Tests fail if any invocation leaves a `kit:over:*` key; split the work instead of raising the budget.
+- Tests come in two projects per plugin: `sandbox` (`tests/*.test.ts`, the real host on workerd) and `unit` (`tests/unit/**`, source in Node against `@cherwell/emdash-testing`). Coverage (`pnpm coverage`) must stay at 95% of lines, statements and functions and 90% of branches.
 - Don't edit generated files: `docs/reference.md`, `docs/security.md`, `llms.txt`, `llms-full.txt`, and the plugin table in `README.md`. Run `pnpm build && pnpm docs`.
 - Registry pages (`docs/overview.md`, `docs/install.md`, `docs/faq.md`, `CHANGELOG.md`) must stay under 2,000 characters each.
 - Add a changeset (`pnpm changeset`) for any change a user would notice.
@@ -23,7 +24,8 @@ This repository holds Cherwell Studio's open-source EmDash CMS plugins: one pack
 ```sh
 pnpm install
 pnpm check                                   # everything CI runs
-pnpm --filter @cherwell/emdash-<slug> test   # one plugin: validate, typecheck, test, build, dev
+pnpm --filter @cherwell/emdash-<slug> test   # one plugin: validate, typecheck, test, test:unit, coverage, build, dev
+pnpm coverage                                # unit tests with coverage, every package
 pnpm build && pnpm docs                      # regenerate references and llms.txt
 pnpm assets                                  # redraw icons and banners
 ```

@@ -58,6 +58,17 @@ Set under **Admin ▸ Plugins ▸ CRM and Memberships ▸ Settings**. Keys are w
 | `claimDays` | number (30–3650) | `365` | Keep decided claims for (days) |
 | `orgFields` | string |  | Custom fields on organisations (JSON; see the README) |
 | `personFields` | string |  | Custom fields on people (JSON; see the README) |
+| `timeZone` | string | `UTC` | Time zone for renewal and due dates (IANA name, e.g. Europe/London) |
+| `contactRole` | string | `contact` | Role for people added without one (imports, staff) |
+| `reminderNote` | string |  | Extra paragraph in renewal reminders (e.g. how to pay) |
+| `claimConfirmUrl` | string | `/claim/confirm` | Claim confirm page (path or https address) |
+| `claimLinkDays` | number (1–30) | `7` | Days a claim confirmation link works |
+| `claimIpLimit` | number (1–1000) | `20` | Claims per hour from one IP address |
+| `passMinutes` | number (1–1440) | `15` | Member pass lifetime (minutes) |
+| `signInMinutes` | number (1–1440) | `15` | Sign-in link lifetime the email states (minutes; match your site) |
+| `inviteLimit` | number (1–1000) | `20` | Invitations per member per day |
+| `contactLimit` | number (1–1000) | `10` | Messages to the team per member per day |
+| `deliveryDays` | number (1–365) | `30` | Keep webhook delivery records for (days) |
 
 ## Storage
 
@@ -75,6 +86,7 @@ Plugin-owned collections (EmDash plugin storage), with their indexes.
 | `audit` | `at`, `target`, `actor`, `target+at` |  |
 | `webhooks` | `createdAt` |  |
 | `deliveries` | `status`, `createdAt`, `status+nextAt` |  |
+| `rate_limits` | `expiresAt` |  |
 
 ## Admin pages
 

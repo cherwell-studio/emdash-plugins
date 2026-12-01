@@ -24,12 +24,13 @@ Earn commission from the links you already write. Editors paste the merchant's o
   - paste the network's CSV export (imported in the background, the same file twice changes nothing)
   - a postback URL the network calls (GET or POST, JSON or form)
   - the JSON API
-- **Statuses only move forward.** Pending → approved → paid; a decline can follow anything but paid. Negative amounts are kept as reversals.
+- **Statuses only move forward.** Pending → approved → paid; a decline can follow anything but paid. A stale row (an older status than the one held) changes nothing, except to link a click that wasn't known before. Negative amounts are kept as reversals.
+- **Amounts and dates read carefully.** `1,234.50`, `1.234,50`, `£12`, `(3.20)` and `3.20-` are all read exactly, without floating-point rounding. A date-time without a zone is UTC; a date with slashes follows `dateOrder`. A currency symbol becomes its ISO code.
 - **Never an open redirect.** `/go/u?to=` only redirects to a host an active programme covers; anything else is a 404. A retired managed link, or a managed link whose programme is paused, still reaches the merchant, untracked, so a page never breaks.
 - **Privacy by default.** A click records the programme, the page, the device class and the country. No visitor identifier, IP address or cookie. Bots, link previews, prefetches and `HEAD` requests aren't counted.
 - **Disclosure.** `hasAffiliateLinks()` tells a page whether to show your disclosure line, so it appears only where it's needed.
 - **Pages linking.** See which entries link to a merchant before you switch a programme on. Entries are noted when they are saved, so content saved before you installed the plugin appears once it is saved again.
-- **Link health.** Managed links' destinations are checked weekly.
+- **Link health.** Each managed link's destination is checked every 7 days (`healthDays`), asking with `GET` when a merchant refuses `HEAD`.
 - **For teams and tools:**
   - a JSON API
   - MCP tools
@@ -113,10 +114,15 @@ The token can also go in an `X-Postback-Token` header. Fields may use our names 
 | Awin, Impact and Tiqets API tokens | — | Turn on the daily sync for that network. |
 | Call budget | 28 | Host calls per background run. Raise it when running in-process. |
 | Keep the audit trail for | 365 days | How long audit entries are kept. |
+| Dates with slashes (`dateOrder`) | Month first | `02/11/2026` in a CSV or postback is 11 February. Choose **Day first** for UK and EU exports. |
+| Check each link every (`healthDays`) | 7 days | How often a managed link's destination is checked. |
+| Keep webhook records for (`deliveryDays`) | 30 days | Delivered and failed webhook records older than this are removed. |
+
+Numbers out of range, a currency that isn't a three-letter code and a path with other characters fall back to their defaults.
 
 ## API and MCP
 
-Routes live under `/_emdash/api/plugins/affiliates/`. Editors: `programmes/list`, `links/list`, `links/create`, `links/retire`, `links/decorate`, `report`, `pages`, `conversions/list`. Administrators: `programmes/save`.
+Routes live under `/_emdash/api/plugins/affiliates/`. Editors: `programmes/list`, `links/list`, `links/create`, `links/retire`, `links/decorate`, `report`, `pages`, `conversions/list`. Administrators: `programmes/save`. On the admin screens, too, only administrators can save programmes, network accounts and webhooks, or import a CSV; editors can see them.
 
 MCP tools: `affiliate_programmes_list`, `affiliate_link_create`, `affiliate_link_retire` (destructive), `affiliate_links_decorate`, `affiliate_report`, `affiliate_pages`, `affiliate_conversions_list`.
 
@@ -124,8 +130,9 @@ Webhook events: `affiliates.programme.saved`, `affiliates.link.created`, `affili
 
 ## Limits
 
-- Reporting-API sync covers Awin, Impact (reads by last change, so reversals arrive) and Tiqets (orders and refunds). Booking.com's API needs managed-partner status, GetYourGuide has none and Viator's has no amounts, so those use CSV exports. Each sync reads the last 30 days (Sync days setting), one network per minute; Impact reads up to 5,000 actions per sync, and Tiqets up to 300 orders and 300 refunds.
-- A CSV import takes up to 5,000 rows, one import at a time.
+- Reporting-API sync covers Awin, Impact (reads by last change, so reversals arrive) and Tiqets (orders and refunds). Booking.com's API needs managed-partner status, GetYourGuide has none and Viator's has no amounts, so those use CSV exports. Each sync reads the last 30 days (Sync days setting; a failed sync is made good by the next day's overlapping window), one network per minute; Impact reads up to 5,000 actions per sync, and Tiqets up to 300 orders and 300 refunds.
+- A CSV import takes up to 5,000 rows, one import at a time; a longer file's import says how many rows were left out.
+- Clicks older than `clickDays` are removed 100 per two host calls, carrying on every minute until done, so a busy site keeps up.
 - The helper marks up to 100 managed links per site; links to programme hosts have no limit.
 - Network export headings vary; the mappings take the common ones. Rows that can't be read are listed on the import.
 

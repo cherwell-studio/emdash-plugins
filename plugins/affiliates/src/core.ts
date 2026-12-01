@@ -5,7 +5,7 @@ import { Refusal, audit, budgetOf, diff, emit, id, parseCsv, sha256 } from "@che
 import { type PublicConfig, hostOf, matcher, programmeForHost } from "./match";
 import { type Click, type Conversion, type ImportRun, type Link, type Programme, type Settings, accountKey, day, isActive, stores } from "./model";
 import { CONNECTORS, ConnectorError } from "./connectors";
-import { NETWORKS, SettingsError, buildLink, canMove, pick, statusOf, toMinor, validHost } from "./networks";
+import { NETWORKS, SettingsError, buildLink, canMove, currencyOf, parseWhen, pick, statusOf, toMinor, validHost } from "./networks";
 
 // ── Accounts ───────────────────────────────────────────────────────────────
 
@@ -328,24 +328,29 @@ export async function upsertConversion(ctx: PluginContext, s: Settings, network:
 	const { conversions, clicks } = stores(ctx);
 	const cid = `cnv_${network}_${(await sha256(`${network}|${row.id}`)).slice(0, 24)}`;
 	const before = await conversions.get(cid);
-	const click = row.click && /^[a-z2-7]{16}$/.test(row.click) ? await clicks.get(row.click) : null;
+	const clickRef = (row.click ?? "").trim().toLowerCase();
+	const click = /^[a-z2-7]{16}$/.test(clickRef) ? await clicks.get(clickRef) : null;
 	const status = statusOf(network, row.status);
-	const occurred = row.occurredAt && !Number.isNaN(Date.parse(row.occurredAt)) ? new Date(row.occurredAt).toISOString() : (before?.occurredAt ?? new Date().toISOString());
-	const next: Conversion = {
-		network,
-		externalId: row.id.slice(0, 200),
-		programmeId: click?.programmeId ?? before?.programmeId ?? null,
-		clickId: click ? row.click : (before?.clickId ?? null),
-		page: click?.page ?? before?.page ?? null,
-		status: before && !canMove(before.status, status) ? before.status : status,
-		amount: toMinor(row.amount) ?? before?.amount ?? 0,
-		commission,
-		currency: (row.currency || before?.currency || s.currency).trim().toUpperCase().slice(0, 3),
-		occurredAt: occurred,
-		importId: importId ?? before?.importId ?? null,
-		updatedAt: new Date().toISOString(),
-	};
-	if (before && before.status === next.status && before.commission === next.commission && before.amount === next.amount && before.currency === next.currency) return { outcome: "unchanged", matched: Boolean(next.programmeId) };
+	const matchedNow = { programmeId: click?.programmeId ?? before?.programmeId ?? null, clickId: click ? clickRef : (before?.clickId ?? null), page: click?.page ?? before?.page ?? null };
+	// A row older than what we hold (its status can't follow ours) changes nothing but a newly matched click.
+	const stale = before !== null && before.status !== status && !canMove(before.status, status);
+	const next: Conversion = stale
+		? { ...before, ...matchedNow }
+		: {
+				network,
+				externalId: row.id.slice(0, 200),
+				...matchedNow,
+				status,
+				amount: toMinor(row.amount) ?? before?.amount ?? 0,
+				commission,
+				currency: currencyOf(row.currency) ?? before?.currency ?? s.currency,
+				occurredAt: parseWhen(row.occurredAt, s.dateOrder === "dmy" ? "dmy" : "mdy") ?? before?.occurredAt ?? new Date().toISOString(),
+				importId: importId ?? before?.importId ?? null,
+				updatedAt: new Date().toISOString(),
+			};
+	const same = (a: Conversion, b: Conversion) => a.status === b.status && a.commission === b.commission && a.amount === b.amount && a.currency === b.currency && a.programmeId === b.programmeId && a.clickId === b.clickId && a.page === b.page;
+	if (before && same(before, next)) return { outcome: "unchanged", matched: Boolean(next.programmeId) };
+	if (stale) next.updatedAt = new Date().toISOString();
 	await conversions.put(cid, next);
 	await bumpMonth(ctx, before, next);
 	await emit(ctx, before ? "affiliates.conversion.updated" : "affiliates.conversion.created", { id: cid, network, externalId: next.externalId, programmeId: next.programmeId, page: next.page, status: next.status, commission: next.commission, currency: next.currency });
@@ -362,6 +367,8 @@ interface Queue {
 }
 
 const COST = 14;
+/** Rows one CSV import takes: the whole queue lives in one KV value. */
+export const MAX_IMPORT_ROWS = 5000;
 
 async function enqueueRows(ctx: PluginContext, network: string, rows: Row[], source: ImportRun["source"], file: string | null, actor: string, problems: string[] = []) {
 	const runId = id("imp");
@@ -374,9 +381,11 @@ async function enqueueRows(ctx: PluginContext, network: string, rows: Row[], sou
 export async function enqueueImport(ctx: PluginContext, network: string, csv: string, file: string | null, actor: string) {
 	if (!NETWORKS[network]) throw new Refusal("UNKNOWN_NETWORK");
 	if (await ctx.kv.get("import:queue")) throw new Refusal("IMPORT_RUNNING");
-	const rows = parseCsv(csv).slice(0, 5000);
-	if (!rows.length) throw new Refusal("EMPTY");
-	return enqueueRows(ctx, network, rows.map((r) => rowFrom(network, r)), "csv", file, actor);
+	const all = parseCsv(csv);
+	if (!all.length) throw new Refusal("EMPTY");
+	const rows = all.slice(0, MAX_IMPORT_ROWS);
+	const problems = all.length > rows.length ? [`Only the first ${MAX_IMPORT_ROWS} of ${all.length} rows were read; import the rest separately.`] : [];
+	return enqueueRows(ctx, network, rows.map((r) => rowFrom(network, r)), "csv", file, actor, problems);
 }
 
 export async function workImport(ctx: PluginContext, s: Settings) {
@@ -461,10 +470,12 @@ export async function noteEntry(ctx: PluginContext, s: Settings, ref: string, hr
 
 export async function pagesLinking(ctx: PluginContext, host?: string) {
 	const rows = await ctx.kv.list("refs:");
+	const want = (host ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 	const out: Array<{ entry: string; programme: string; url: string }> = [];
 	for (const r of rows) {
 		for (const f of (r.value as Array<{ programme: string; url: string }>) ?? []) {
-			if (!host || hostOf(f.url)?.endsWith(host.replace(/^www\./, ""))) out.push({ entry: r.key.slice(5), ...f });
+			const h = hostOf(f.url);
+			if (!want || (h && (h === want || h.endsWith(`.${want}`)))) out.push({ entry: r.key.slice(5), ...f });
 		}
 	}
 	return out;
@@ -513,31 +524,70 @@ export async function report(ctx: PluginContext, days: number) {
 	return { days, clicks: clicks.total, series: clicks.series, programmes, pages: pages.slice(0, 50) };
 }
 
-/** Retention: clicks and daily totals older than `clickDays`. */
-export async function prune(ctx: PluginContext, s: Settings) {
+/**
+ * Retention: clicks and daily totals older than `clickDays`, 100 clicks per two calls while the budget allows.
+ * When more remain, `prune:more` asks the minute cron to carry on, so a busy site keeps up.
+ */
+export async function prune(ctx: PluginContext, s: Settings, withDays = true) {
 	const before = new Date(Date.now() - s.clickDays * 86_400_000).toISOString().slice(0, 10);
-	const old = await stores(ctx).clicks.query({ where: { day: { lt: before } }, limit: 50 });
-	if (old.items.length) await stores(ctx).clicks.deleteMany(old.items.map((c) => c.id));
-	const days = (await ctx.kv.list("day:")).filter((r) => r.key.slice(4) < before).slice(0, 10);
-	for (const d of days) await ctx.kv.delete(d.key);
-	return old.items.length;
+	const budget = budgetOf(ctx);
+	let removed = 0;
+	let more = false;
+	while (budget.fits(3)) {
+		const old = await stores(ctx).clicks.query({ where: { day: { lt: before } }, limit: 100 });
+		if (old.items.length) removed += await stores(ctx).clicks.deleteMany(old.items.map((c) => c.id));
+		more = old.hasMore;
+		if (!more) break;
+	}
+	if (withDays && budget.fits(2)) {
+		const days = (await ctx.kv.list("day:")).filter((r) => r.key.slice(4) < before).slice(0, 10);
+		for (const d of days) if (budget.fits(1)) await ctx.kv.delete(d.key);
+	}
+	if (more) await ctx.kv.set("prune:more", true);
+	else if (!withDays) await ctx.kv.delete("prune:more");
+	return removed;
 }
 
-/** Link health: check a few managed links' destinations per run, oldest check first. */
-export async function checkHealth(ctx: PluginContext, max = 4) {
-	if (!ctx.http) return 0;
-	const page = await stores(ctx).links.query({ where: { retiredAt: null }, orderBy: { createdAt: "asc" }, limit: 50 });
-	const due = page.items.filter((l) => !l.data.health || Date.now() - Date.parse(l.data.health.at) > 7 * 86_400_000).slice(0, max);
+/**
+ * Link health: check a few managed links' destinations per run, a page of 50 at a time with the page's
+ * cursor kept in KV, so every link is reached however many there are. A merchant that refuses HEAD is asked
+ * with GET.
+ */
+export async function checkHealth(ctx: PluginContext, s: Pick<Settings, "healthDays">, max = 4) {
+	const http = ctx.http;
+	if (!http) return 0;
+	const budget = budgetOf(ctx);
+	if (!budget.fits(4)) return 0;
+	const cursor = (await ctx.kv.get<string>("health:cursor")) ?? undefined;
+	let page;
+	try {
+		page = await stores(ctx).links.query({ where: { retiredAt: null }, orderBy: { createdAt: "asc" }, limit: 50, cursor });
+	} catch {
+		// A cursor the store no longer accepts: start again from the oldest link.
+		await ctx.kv.delete("health:cursor");
+		return 0;
+	}
+	const every = s.healthDays * 86_400_000;
+	const due = page.items.filter((l) => !l.data.health || Date.now() - Date.parse(l.data.health.at) > every);
+	let checked = 0;
 	for (const l of due) {
+		if (checked >= max || !budget.fits(4)) break;
 		let status: number | null = null;
 		try {
-			status = (await ctx.http.fetch(l.data.destination, { method: "HEAD", redirect: "follow" })).status;
+			status = (await http.fetch(l.data.destination, { method: "HEAD", redirect: "follow" })).status;
+			if (status === 405 || status === 501) status = (await http.fetch(l.data.destination, { method: "GET", redirect: "follow" })).status;
 		} catch {
 			status = null;
 		}
 		await stores(ctx).links.updateIf(l.id, { where: {}, set: { health: { status, at: new Date().toISOString() } } });
+		checked++;
 	}
-	return due.length;
+	// Move on once this page is done; back to the start after the last.
+	if (checked === due.length) {
+		if (page.hasMore && page.cursor) await ctx.kv.set("health:cursor", page.cursor);
+		else if (cursor) await ctx.kv.delete("health:cursor");
+	}
+	return checked;
 }
 
 export type { Click, Conversion, ImportRun, Link, Programme };

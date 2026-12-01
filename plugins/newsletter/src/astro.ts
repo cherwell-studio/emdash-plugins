@@ -29,7 +29,10 @@ interface PageContext {
 export interface NewsletterOptions {
 	/** Plugin id, if installed under another one. */
 	pluginId?: string;
-	/** Where the signup form goes afterwards (default: the plugin's "thanks" page setting is used by the form's `next` field, else this). */
+	/**
+	 * Where the signup form goes afterwards, overriding the plugin's Thanks page setting (`thanksPath`).
+	 * A form's own `next` field wins over both.
+	 */
 	thanks?: string;
 }
 
@@ -80,11 +83,16 @@ export function newsletter(ctx: PageContext, opts: NewsletterOptions = {}) {
 			return call<Record<string, never>>("subscribe", "POST", { ...input, origin: ctx.url.origin });
 		},
 
-		/** POST handler for a plain HTML signup form (fields: email, name, topics[], website honeypot, cf-turnstile-response, next). */
+		/**
+		 * POST handler for a plain HTML signup form (fields: email, name, topics[], website honeypot,
+		 * cf-turnstile-response, next). Redirects (303) to the form's `next` field, else the `thanks` option,
+		 * else the plugin's Thanks page setting, else /newsletter/thanks. When the signup was refused (a
+		 * malformed address, a failed Turnstile check) the redirect carries `?error=<CODE>`, so the page
+		 * can say so. Only paths on this site are followed.
+		 */
 		async subscribeFromForm(): Promise<Response> {
 			const f = await form();
-			const next = String(f.get("next") ?? opts.thanks ?? "/newsletter/thanks");
-			await call("subscribe", "POST", {
+			const res = (await call<{ thanks?: string }>("subscribe", "POST", {
 				email: String(f.get("email") ?? ""),
 				name: String(f.get("name") ?? "") || undefined,
 				topics: f.getAll("topics").map(String),
@@ -92,8 +100,10 @@ export function newsletter(ctx: PageContext, opts: NewsletterOptions = {}) {
 				origin: ctx.url.origin,
 				turnstileToken: String(f.get("cf-turnstile-response") ?? "") || undefined,
 				website: String(f.get("website") ?? "") || undefined,
-			});
-			const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/";
+			})) as Result<{ thanks?: string }> & { thanks?: string };
+			const next = String(f.get("next") ?? opts.thanks ?? (typeof res.thanks === "string" && res.thanks ? res.thanks : "/newsletter/thanks"));
+			let safe = next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : "/";
+			if (!res.ok) safe += `${safe.includes("?") ? "&" : "?"}error=${encodeURIComponent(res.error)}`;
 			return new Response(null, { status: 303, headers: { location: safe } });
 		},
 

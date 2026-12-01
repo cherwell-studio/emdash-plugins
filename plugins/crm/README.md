@@ -97,7 +97,7 @@ Set the plugin's **Server key** to the same long random value as your site's `CR
 
 ### The member pass
 
-`crm.me()` returns a pass for each organisation: a short-lived (15-minute) token signed with HMAC-SHA256. It holds:
+`crm.me()` returns a pass for each organisation: a short-lived token (15 minutes by default; **Member pass lifetime**) signed with HMAC-SHA256. It holds:
 
 - `sub`: the member's email
 - the organisation's id and name
@@ -112,9 +112,9 @@ A plugin that shares the **Member pass key** verifies it with `verifyPass` from 
 
 1. Set **Collections people may claim**, e.g. `listing`.
 2. Add a form to your entry pages that calls `submitClaim(Astro, formData, "listing:<id>")`.
-3. Add a page at `/claim/confirm`. It shows a button; on POST it calls `confirmClaim(Astro, token)`.
+3. Add a confirm page (`/claim/confirm`, or set **Claim confirm page**). It shows a button; on POST it calls `confirmClaim(Astro, token)`.
 
-The answer is always "check your email", so the form reveals nothing. The form is rate-limited per address, per IP and per entry, and takes an optional Cloudflare Turnstile check. Unconfirmed claims are deleted after 7 days.
+The answer is always "check your email", so the form reveals nothing. The form is rate-limited per address (3 a day), per IP (**Claims per hour from one IP**, 20) and per entry (5 a day), and takes an optional Cloudflare Turnstile check. Confirmation links work for 7 days (**Claim link days**); unconfirmed claims are deleted after that.
 
 **Score signals:**
 
@@ -152,7 +152,20 @@ Set **Approve confirmed claims at this score** to approve automatically, for exa
 | Turnstile secret | none | |
 | Call budget | 28 | Host calls per background run. Raise it when running in-process. |
 | Audit and claim retention | 730 / 365 days | |
-| Custom fields on organisations and on people | none | JSON. |
+| Custom fields on organisations and on people | none | JSON. Malformed definitions are ignored. |
+| Time zone (`timeZone`) | `UTC` | IANA name, e.g. `Europe/London`. Decides what "today" is for renewals, reminders, lapses, start and paid dates and task due dates. |
+| Contact role (`contactRole`) | `contact` | Given to people added without a role (imports, the staff form). |
+| Reminder note (`reminderNote`) | none | An extra paragraph in renewal reminders, e.g. how to pay. |
+| Claim confirm page (`claimConfirmUrl`) | `/claim/confirm` | A path on your site, or an `https://` address. |
+| Claim link days (`claimLinkDays`) | 7 | How long a claim confirmation link works. |
+| Claims per hour from one IP (`claimIpLimit`) | 20 | Raise it if many people claim from one network. |
+| Member pass lifetime (`passMinutes`) | 15 | Minutes. |
+| Sign-in link lifetime (`signInMinutes`) | 15 | Minutes. Only what the email says: match your site's magic-link lifetime. |
+| Invitations per member per day (`inviteLimit`) | 20 | |
+| Messages to the team per member per day (`contactLimit`) | 10 | |
+| Webhook delivery records (`deliveryDays`) | 30 days | |
+
+Number settings outside their range are clamped, and an unknown time zone falls back to UTC.
 
 Custom fields use the same format as the other Cherwell plugins:
 
@@ -195,7 +208,7 @@ All routes are under `/_emdash/api/plugins/crm/`. Responses are `{ ok: true, …
 
 **Administrators:** `privacy/export`, `privacy/erase` (each takes `email`).
 
-**Members (any signed-in user, scoped to their own email):**
+**Members (any signed-in user, scoped to their own email; an archived organisation is closed to its members):**
 
 - `member/me`
 - `member/org`
@@ -233,7 +246,7 @@ Use `crm.membership.*` to subscribe to a group. For signing, retries and verific
 
 ## Data protection
 
-**Data requests** (administrators) finds everything held about an email address. From there you can:
+**Data requests** finds everything held about an email address. It is for administrators only: editors see the page but can't search, download or erase. From there you can:
 
 - **Download it** as JSON, through a signed link valid for 10 minutes: the person, their organisations and roles, memberships, claims, tasks and their own messages.
 - **Erase the person.** Their name, contact details and personal custom fields are removed. They leave every organisation, and their own messages and claims are deleted. The row stays, anonymised, so membership history stays consistent.
@@ -245,7 +258,7 @@ Erasing the last owner of an organisation is refused until another owner is adde
 **Batched work:**
 
 - Renewals run hourly, up to about three reminders and five lapses per run in a Cloudflare sandbox. Raise **Call budget** when running in-process.
-- Imports run each row as up to three steps, in the background.
+- Imports run each row as up to three steps, in the background. Rows match an organisation by `id` or email; rows with neither always add a new one. Columns starting `_` are ignored.
 
 **Lists and limits:**
 

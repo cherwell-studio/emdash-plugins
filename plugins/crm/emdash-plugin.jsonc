@@ -44,7 +44,8 @@
 		"claims": { "indexes": ["status", "entryRef", "email", "createdAt", ["entryRef", "status"], ["status", "createdAt"]], "uniqueIndexes": ["tokenHash"] },
 		"audit": { "indexes": ["at", "target", "actor", ["target", "at"]] },
 		"webhooks": { "indexes": ["createdAt"] },
-		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] }
+		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] },
+		"rate_limits": { "indexes": ["expiresAt"] }
 	},
 
 	"admin": {
@@ -85,7 +86,18 @@
 			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 730, "min": 30, "max": 3650 },
 			"claimDays": { "type": "number", "label": "Keep decided claims for (days)", "default": 365, "min": 30, "max": 3650 },
 			"orgFields": { "type": "string", "label": "Custom fields on organisations (JSON; see the README)", "multiline": true },
-			"personFields": { "type": "string", "label": "Custom fields on people (JSON; see the README)", "multiline": true }
+			"personFields": { "type": "string", "label": "Custom fields on people (JSON; see the README)", "multiline": true },
+			"timeZone": { "type": "string", "label": "Time zone for renewal and due dates (IANA name, e.g. Europe/London)", "default": "UTC" },
+			"contactRole": { "type": "string", "label": "Role for people added without one (imports, staff)", "default": "contact" },
+			"reminderNote": { "type": "string", "label": "Extra paragraph in renewal reminders (e.g. how to pay)", "multiline": true },
+			"claimConfirmUrl": { "type": "string", "label": "Claim confirm page (path or https address)", "default": "/claim/confirm" },
+			"claimLinkDays": { "type": "number", "label": "Days a claim confirmation link works", "default": 7, "min": 1, "max": 30 },
+			"claimIpLimit": { "type": "number", "label": "Claims per hour from one IP address", "default": 20, "min": 1, "max": 1000 },
+			"passMinutes": { "type": "number", "label": "Member pass lifetime (minutes)", "default": 15, "min": 1, "max": 1440 },
+			"signInMinutes": { "type": "number", "label": "Sign-in link lifetime the email states (minutes; match your site)", "default": 15, "min": 1, "max": 1440 },
+			"inviteLimit": { "type": "number", "label": "Invitations per member per day", "default": 20, "min": 1, "max": 1000 },
+			"contactLimit": { "type": "number", "label": "Messages to the team per member per day", "default": 10, "min": 1, "max": 1000 },
+			"deliveryDays": { "type": "number", "label": "Keep webhook delivery records for (days)", "default": 30, "min": 1, "max": 365 }
 		}
 	}
 }

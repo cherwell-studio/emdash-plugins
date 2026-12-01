@@ -31,7 +31,14 @@ export function fieldDefs(raw: string | null | undefined): FieldDef[] {
 	try {
 		const parsed = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
-		return parsed.map((d) => FieldDef.safeParse(d)).filter((r) => r.success).map((r) => r.data!).slice(0, 40);
+		// A repeated key would give two form inputs with one id; the first definition wins.
+		const seen = new Set<string>();
+		return parsed
+			.map((d) => FieldDef.safeParse(d))
+			.filter((r) => r.success)
+			.map((r) => r.data!)
+			.filter((d) => !seen.has(d.key) && !!seen.add(d.key))
+			.slice(0, 40);
 	} catch {
 		return [];
 	}
@@ -44,7 +51,15 @@ function schemaFor(def: FieldDef) {
 		case "boolean":
 			return z.preprocess((v) => v === true || v === "true" || v === "on" || v === "yes", z.boolean());
 		case "date":
-			return z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+			// A real calendar day: 2026-02-30 matches the pattern but isn't one.
+			return z
+				.string()
+				.trim()
+				.regex(/^\d{4}-\d{2}-\d{2}$/)
+				.refine((v) => {
+					const d = new Date(`${v}T00:00:00Z`);
+					return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+				});
 		case "email":
 			return z.string().trim().toLowerCase().email();
 		case "url":
@@ -66,7 +81,8 @@ export function validateFields(defs: FieldDef[], input: Record<string, unknown>)
 	const errors: Record<string, string> = {};
 	for (const def of defs) {
 		const raw = input[def.key];
-		const blank = raw === undefined || raw === null || raw === "" || (Array.isArray(raw) && raw.length === 0);
+		// Whitespace is blank too: "  " would otherwise pass as 0 in a number field, or "" in a required one.
+		const blank = raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "") || (Array.isArray(raw) && raw.length === 0);
 		if (blank) {
 			if (def.required) errors[def.key] = "required";
 			continue;
