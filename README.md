@@ -45,6 +45,9 @@ Most plugins also need a line or two in your site (a route, a form handler, a se
 - **[Getting started](docs/getting-started.md):** install a plugin, wire its helpers, check it works.
 - **[How the plugins are built](docs/architecture.md):** the sandbox, capabilities, the shared kit, call budgets and tests.
 - **[The CRM service API](docs/crm-service.md):** how Memberships and your own plugins build on the CRM.
+- **[Email templates](docs/emails.md):** how a site rewrites the emails a plugin sends, and how a plugin offers them.
+- **[The kit](docs/kit.md):** the shared library every plugin is built from, module by module.
+- **[Testing](docs/testing.md):** the sandbox and unit projects, the in-memory context and the fake CRM.
 - **For AI agents:** [`llms.txt`](llms.txt) indexes everything; [`llms-full.txt`](llms-full.txt) is every README and reference in one file. Each plugin has its own `llms.txt` too. Agents working in this repository start at [`AGENTS.md`](AGENTS.md).
 
 ## Develop
@@ -70,7 +73,8 @@ plugins/<slug>/        one package per plugin
   tests/               run through EmDash's sandbox on workerd
   docs/                install, FAQ, overview, generated reference
   assets/              icon and banner for the registry
-packages/kit/          shared building blocks, bundled into each plugin (not published)
+packages/kit/          the shared library every plugin bundles at build time (docs/kit.md)
+packages/testing/      the in-memory plugin context and fake CRM for unit tests (docs/testing.md)
 skills/                the EmDash plugin-authoring skill, for AI agents
 scripts/               docs and asset generators
 ```
