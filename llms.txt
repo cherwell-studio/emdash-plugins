@@ -1,14 +1,13 @@
 # Cherwell Studio EmDash plugins
 
-> Open-source, sandboxed plugins for EmDash CMS: Affiliate Links, CRM and Memberships, Multisite, Newsletter, Short Links. MIT licence, by Cherwell Studio.
+> Open-source, sandboxed plugins for EmDash CMS: Affiliate Links, CRM and Memberships, Newsletter, Short Links. MIT licence, by Cherwell Studio.
 
-Each plugin runs in EmDash's sandbox (a Cloudflare Worker isolate) with only the capabilities it declares, keeps its data in EmDash plugin storage, has an admin UI, a JSON API and MCP tools, and ships small site helpers for Astro. Plugins work on their own; Short Links and Newsletter also understand Multisite's sites.
+Each plugin runs in EmDash's sandbox (a Cloudflare Worker isolate) with only the capabilities it declares, keeps its data in EmDash plugin storage, has an admin UI, a JSON API and MCP tools, and ships small site helpers for Astro.
 
 ## Plugins
 
 - [Affiliate Links](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/affiliates/llms.txt): Earn from links you already write: Awin, CJ, Impact, Booking.com and more, sponsored links, click IDs, conversions by page. (`@cherwell/emdash-affiliates`)
 - [CRM and Memberships](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/llms.txt): Organisations, people, memberships and renewals, with listing claims and a members area your partners can sign in to. (`@cherwell/emdash-crm`)
-- [Multisite](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/multisite/llms.txt): Serve several sites on their own domains from one EmDash content pool, with per-site wording, sitemaps and settings. (`@cherwell/emdash-multisite`)
 - [Newsletter](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/newsletter/llms.txt): Consent-first newsletter: double opt-in, topics, a preference centre, scheduled batched campaigns, digests, bounces and erasure. (`@cherwell/emdash-newsletter`)
 - [Short Links](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/shortlinks/llms.txt): Short, trackable links and QR codes for print, social and email, with campaign reports and no tracking cookies. (`@cherwell/emdash-shortlinks`)
 

@@ -182,7 +182,7 @@ function rootLlms(plugins) {
 
 > Open-source, sandboxed plugins for EmDash CMS: ${plugins.map((p) => p.name).join(", ")}. MIT licence, by Cherwell Studio.
 
-Each plugin runs in EmDash's sandbox (a Cloudflare Worker isolate) with only the capabilities it declares, keeps its data in EmDash plugin storage, has an admin UI, a JSON API and MCP tools, and ships small site helpers for Astro. Plugins work on their own; Short Links and Newsletter also understand Multisite's sites.
+Each plugin runs in EmDash's sandbox (a Cloudflare Worker isolate) with only the capabilities it declares, keeps its data in EmDash plugin storage, has an admin UI, a JSON API and MCP tools, and ships small site helpers for Astro.
 
 ## Plugins
 

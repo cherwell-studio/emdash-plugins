@@ -7,7 +7,7 @@ It suits site owners and marketing teams who want campaign numbers without a thi
 - **Campaign reports.** Clicks per day with a 30-day chart, QR scans, top countries and top referrer hostnames. Bots, link previews and prefetches are counted apart from people.
 - **Safe redirects.** A link's own UTM tags always win. Only allow-listed visitor parameters (such as `ref` and `gclid`) pass through to the destination.
 - **Expiry and disabling.** Links can expire on a date or be disabled. Visitors then go to a fallback page, and the numbers are kept.
-- **Multisite.** With the Multisite plugin, a code can belong to one site or be shared by every site, and each site can have its own short domain.
+- **Several sites.** When one install serves several sites, a code can belong to one site or be shared by every site, and each site can have its own short domain.
 - **For teams and tools.** A JSON API, MCP tools for AI agents, signed webhooks, CSV import and export, custom fields and an audit trail.
 
 No cookies are set and no IP addresses are stored with clicks.

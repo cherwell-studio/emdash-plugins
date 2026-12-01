@@ -1,7 +1,7 @@
 {
 	"name": "cherwell-emdash-plugins",
 	"private": true,
-	"description": "Open-source EmDash CMS plugins by Cherwell Studio: affiliate links, CRM and memberships, newsletter, short links and multisite.",
+	"description": "Open-source EmDash CMS plugins by Cherwell Studio: affiliate links, CRM and memberships, newsletter and short links.",
 	"license": "MIT",
 	"type": "module",
 	"packageManager": "pnpm@10.14.0",

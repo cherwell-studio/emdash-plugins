@@ -10,7 +10,7 @@ Short, trackable links and QR codes for print, social and email. Each link point
 - **QR codes.** A PNG for every link, made on your own site with no outside service. Scans are counted separately from clicks.
 - **Reports.** Clicks per day with a 30-day chart, plus top countries and referrers. People are counted once a minute per address. Bots, link previews and prefetches don't count as clicks.
 - **Safe redirects.** The link's own UTM tags always win, so a visitor can't rewrite a campaign. Only allow-listed visitor parameters pass through (`ref`, `gclid`, `fbclid` and others), so links can't be used to send parameters to partner sites.
-- **Multisite.** With the Multisite plugin, codes can belong to one site (`visit` on one site, `visit` on another) or be shared by every site. Each site can have its own short domain.
+- **Several sites.** When one install serves several sites, codes can belong to one site (`visit` on one site, `visit` on another) or be shared by every site. Each site can have its own short domain.
 - **For teams and tools:**
   - a JSON API with cursor paging
   - MCP tools for AI agents
@@ -23,7 +23,7 @@ Short, trackable links and QR codes for print, social and email. Each link point
 
 - [Overview](docs/overview.md): what it does and who it is for
 - [Installation](docs/install.md): add the plugin, wire the site route, check it works
-- [FAQ](docs/faq.md): privacy, QR codes, bots, importing, multisite
+- [FAQ](docs/faq.md): privacy, QR codes, bots, importing, several sites
 - [Reference](docs/reference.md): generated list of settings, routes, MCP tools and storage
 - [llms.txt](llms.txt): a summary for AI agents
 
@@ -56,7 +56,7 @@ export const { GET, HEAD } = shortlinkRoute({ key: import.meta.env.SHORTLINKS_KE
 
 Set `SHORTLINKS_KEY` to a long random value. Then enter the same value as the plugin's **Server key** setting. Without it, the plugin answers nothing, so nobody can inflate your numbers by calling it directly.
 
-With the Multisite plugin, scope codes by site:
+When one install serves several sites, scope codes by site (`ctx.locals.site` is whatever your middleware sets):
 
 ```ts
 export const { GET, HEAD } = shortlinkRoute({

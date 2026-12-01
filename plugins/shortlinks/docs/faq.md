@@ -24,7 +24,7 @@ A 302 to the **Fallback** setting (default `/`). Disabled and expired links keep
 
 ### Does it work with several sites?
 
-Yes, with the Multisite plugin. A code can belong to one site or be shared; a site's own code wins over a shared one.
+Yes. Pass a site key as `scope` from your site route. A code can belong to one site or be shared; a site's own code wins over a shared one.
 
 ### Can someone call the plugin directly to fake clicks?
 

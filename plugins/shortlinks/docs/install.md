@@ -27,7 +27,7 @@ import { shortlinkRoute } from "@cherwell/emdash-shortlinks/astro";
 export const { GET, HEAD } = shortlinkRoute({ key: import.meta.env.SHORTLINKS_KEY });
 ```
 
-With the Multisite plugin, add `scope: (ctx) => ctx.locals.site?.key`.
+If one install serves several sites, add `scope: (ctx) => ctx.locals.site?.key` (whatever your middleware sets).
 
 ## 3. Match the key and path
 
@@ -37,7 +37,7 @@ With the Multisite plugin, add `scope: (ctx) => ctx.locals.site?.key`.
 
 ## 4. Optional: a short domain
 
-Point the short domain at the same site, then set **Public address** (`publicOrigin`), for example `https://exm.pl`. QR codes and copy links then use it. With Multisite, use **Per-site addresses** (`scopeOrigins`) instead.
+Point the short domain at the same site, then set **Public address** (`publicOrigin`), for example `https://exm.pl`. QR codes and copy links then use it. With several sites, use **Per-site addresses** (`scopeOrigins`) instead.
 
 ## 5. Check it works
 

@@ -46,16 +46,10 @@ const PLUGINS = {
 		// QR finder squares and a short arrow.
 		glyph: `<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><path d="M14 20l6-6"/><path d="M15.5 14H20v4.5"/>`,
 	},
-	multisite: {
-		colour: "#1D4ED8",
-		deep: "#1E3A8A",
-		// Three windows: one content pool, several sites.
-		glyph: `<rect x="8" y="3" width="13" height="10" rx="1.5"/><path d="M5.5 6.5H5A2 2 0 0 0 3 8.5V19a2 2 0 0 0 2 2h10.5a2 2 0 0 0 2-2v-.5"/><path d="M8 6.5h13"/>`,
-	},
 };
 
 /** Labels under the social preview tiles, where the full names would collide. */
-const SHORT = { affiliates: "Affiliates", crm: "CRM", newsletter: "Newsletter", shortlinks: "Short Links", multisite: "Multisite" };
+const SHORT = { affiliates: "Affiliates", crm: "CRM", newsletter: "Newsletter", shortlinks: "Short Links" };
 
 const FONT = "'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif";
 const escXml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

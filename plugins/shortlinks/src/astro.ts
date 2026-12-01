@@ -5,7 +5,7 @@
  *   import { shortlinkRoute } from "@cherwell/emdash-shortlinks/astro";
  *   export const { GET, HEAD } = shortlinkRoute({ key: import.meta.env.SHORTLINKS_KEY });
  *
- * With the multisite plugin, pass the site so codes can be scoped per site:
+ * When one install serves several sites, pass the site so codes can be scoped per site:
  *   shortlinkRoute({ key, scope: (ctx) => ctx.locals.site?.key })
  *
  * EmDash won't let a plugin route redirect off-site, so this route asks the
@@ -23,7 +23,7 @@ interface RouteContext {
 export interface ShortlinkRouteOptions {
 	/** The plugin's server key (same value as its "Server key" setting). */
 	key: string | undefined;
-	/** Site key for per-site codes (multisite). */
+	/** Site key for per-site codes, when one install serves several sites. */
 	scope?: (ctx: RouteContext) => string | undefined | null;
 	/** Where to go if the plugin can't be reached. */
 	fallback?: string;

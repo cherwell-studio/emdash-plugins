@@ -6,7 +6,7 @@ body:
     id: plugin
     attributes:
       label: Plugin
-      options: [Affiliate Links, CRM and Memberships, Newsletter, Short Links, Multisite, Several or not sure]
+      options: [Affiliate Links, CRM and Memberships, Newsletter, Short Links, Several or not sure]
     validations:
       required: true
   - type: input
