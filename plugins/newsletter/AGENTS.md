@@ -35,9 +35,9 @@ pnpm --filter @cherwell/emdash-newsletter validate
 pnpm --filter @cherwell/emdash-newsletter typecheck
 pnpm --filter @cherwell/emdash-newsletter test
 pnpm --filter @cherwell/emdash-newsletter build
-pnpm docs
+pnpm run docs
 ```
 
-`pnpm docs` regenerates `docs/reference.md` and `llms.txt` from the manifest and build. Don't edit those two by hand. `docs/overview.md`, `docs/install.md` and `docs/faq.md` are hand-written registry text with length limits (about 1,900 characters each).
+`pnpm run docs` regenerates `docs/reference.md` and `llms.txt` from the manifest and build. Don't edit those two by hand. `docs/overview.md`, `docs/install.md` and `docs/faq.md` are hand-written registry text with length limits (about 1,900 characters each).
 
 Bump the version in `package.json` and add a `CHANGELOG.md` entry when runtime behaviour or the trust contract changes.

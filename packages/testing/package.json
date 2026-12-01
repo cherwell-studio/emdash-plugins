@@ -1,12 +1,12 @@
 {
 	"name": "@cherwell/emdash-testing",
 	"version": "0.1.0",
-	"private": true,
 	"type": "module",
-	"description": "An in-memory EmDash PluginContext for unit tests that import plugin source in Node. Not published.",
+	"description": "An in-memory EmDash PluginContext, and a fake CRM service, for unit tests that import plugin source in Node. A library, not a plugin.",
 	"license": "MIT",
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./crm": "./src/crm.ts"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",
@@ -18,5 +18,17 @@
 		"@vitest/coverage-v8": "catalog:",
 		"typescript": "catalog:",
 		"vitest": "catalog:"
-	}
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/cherwell-studio/emdash-plugins.git",
+		"directory": "packages/testing"
+	},
+	"files": [
+		"src"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"sideEffects": false
 }

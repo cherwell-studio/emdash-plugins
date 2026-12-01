@@ -135,7 +135,7 @@ export async function verifySignature(secret: string, body: string, header: stri
 }
 
 /** The id a receiver dedupes on: the emitted id, without the `_<n>` suffix one event's copies carry. */
-const deliveryIdOf = (rowId: string) => /^(whd_[0-9a-f]{20})(?:_\d+)?$/.exec(rowId)?.[1] ?? rowId.replace(/_\d+$/, "");
+const deliveryIdOf = (rowId: string) => rowId.replace(/^(whd_[0-9a-f]{20})_\d+$/, "$1");
 
 /** Deliver what's due, as many as the call budget allows (two calls each). */
 export async function deliverDue(ctx: PluginContext, options: DeliverOptions = {}): Promise<{ delivered: number; failed: number; retried: number }> {

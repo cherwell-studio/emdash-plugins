@@ -8,6 +8,7 @@ import {
 	actorOf,
 	budgeted,
 	deliverDue,
+	emailInteraction,
 	fail,
 	localeOf,
 	logFailure,
@@ -25,6 +26,7 @@ import {
 	verifyLink,
 } from "@cherwell/emdash-kit";
 import { handleAdmin } from "./admin";
+import { EMAILS } from "./emails";
 import { CampaignInput, digestQueue, draft, draftDigest, notePublished, releaseScheduled, retryFailed, sendBatch, setState, start, updateDraft } from "./campaigns";
 import { settings, stores, topicsOf } from "./model";
 import { strings } from "./strings";
@@ -330,6 +332,9 @@ const plugin: SandboxedPlugin = {
 			handler: route("admin", async (r, ctx) => {
 				const t = translator(strings, localeOf(r));
 				const u = r.user as { id: string; email: string; role: number } | undefined;
+				// The Emails screen (kit email-screens.ts): the confirmation email and the frame around campaigns.
+				const mail = await emailInteraction(ctx, t, r.input as Interaction, EMAILS, u);
+				if (mail) return mail;
 				return handleAdmin(ctx, t, await settings(ctx), r.input as Interaction, u);
 			}),
 		},

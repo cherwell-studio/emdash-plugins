@@ -4,7 +4,7 @@ import { type Catalogues, kitStrings } from "@cherwell/emdash-kit";
 export const strings: Catalogues = {
 	en: {
 		...kitStrings.en,
-		"reports.title": "Analytics",
+		"reports.title": "Plausible Analytics",
 		"reports.intro": "Visitors to {domain}, from Plausible. Numbers are kept for {minutes} minutes before Plausible is asked again.",
 		"reports.updated": "Updated {when}",
 		"reports.refresh": "Refresh",

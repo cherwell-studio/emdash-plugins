@@ -28,10 +28,13 @@
 	},
 
 	// Why each capability:
-	// - content:read notes which entries link to a programme's merchants, for the Pages screen.
+	// - content:read notes which entries link to a programme's merchants and which other sites they link to, for the Pages linking
+	//   and Opportunities screens and the editor panel, and reads the open entry's public address for the panel's figures.
+	// - schema:read lists the site's collections, so the Opportunities scan can read entries saved before the plugin was installed.
+	// - email:send sends the weekly summary to the addresses in settings, only when it is turned on and the site has an email transport.
 	// - network:request:unrestricted delivers webhooks to addresses the site owner enters, checks managed links' destinations still answer,
 	//   and reads the Awin, Impact and Tiqets reporting APIs when you add their tokens.
-	"capabilities": ["content:read", "network:request:unrestricted"],
+	"capabilities": ["content:read", "schema:read", "email:send", "network:request:unrestricted"],
 	"allowedHosts": [],
 
 	"storage": {
@@ -54,10 +57,13 @@
 			{ "path": "/conversions", "label": "Conversions", "icon": "receipt", "group": "Affiliates" },
 			{ "path": "/networks", "label": "Networks", "icon": "plugs-connected", "group": "Affiliates" },
 			{ "path": "/pages", "label": "Pages linking", "icon": "files", "group": "Affiliates" },
+			{ "path": "/opportunities", "label": "Opportunities", "icon": "lightbulb", "group": "Affiliates" },
+			{ "path": "/emails", "label": "Emails", "icon": "envelope", "group": "Affiliates" },
 			{ "path": "/webhooks", "label": "Webhooks", "icon": "plugs", "group": "Affiliates" },
 			{ "path": "/audit", "label": "Audit trail", "icon": "clock-counter-clockwise", "group": "Affiliates" }
 		],
 		"widgets": [{ "id": "clicks", "title": "Affiliates", "size": "third" }],
+		"editorPanels": [{ "id": "affiliates", "title": "Affiliate links", "route": "panel" }],
 		"settingsSchema": {
 			"prefix": { "type": "string", "label": "Path the site serves tracked links on", "default": "/go/" },
 			"disclosure": { "type": "string", "label": "Disclosure shown on pages with affiliate links", "default": "We earn a commission if you book through some links on this page, at no cost to you.", "multiline": true },
@@ -75,7 +81,17 @@
 			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 365, "min": 30, "max": 3650 },
 			"dateOrder": { "type": "select", "label": "Dates written with slashes in CSV exports and postbacks", "options": [{ "value": "mdy", "label": "Month first (02/11/2026 is 11 February; US exports)" }, { "value": "dmy", "label": "Day first (02/11/2026 is 2 November; UK and EU exports)" }], "default": "mdy" },
 			"healthDays": { "type": "number", "label": "Check each managed link's destination every (days)", "default": 7, "min": 1, "max": 90 },
-			"deliveryDays": { "type": "number", "label": "Keep delivered and failed webhook records for (days)", "default": 30, "min": 1, "max": 365 }
+			"deliveryDays": { "type": "number", "label": "Keep delivered and failed webhook records for (days)", "default": 30, "min": 1, "max": 365 },
+			"sourceHosts": { "type": "string", "label": "Extra traffic sources, one per line as host=channel (search, social, email or referral; name.* for every country domain). They win over the built-in lists.", "default": "", "multiline": true },
+			"opportunityIgnore": { "type": "string", "label": "Hosts to leave out of Opportunities, one per line (name.* for every country domain)", "default": "", "multiline": true },
+			"weeklySummary": { "type": "boolean", "label": "Send a weekly summary and alerts (by email to the addresses below, and as webhook events)", "default": false },
+			"summaryTo": { "type": "string", "label": "Weekly summary recipients (email addresses, one per line; at most 5)", "default": "", "multiline": true },
+			"summaryDay": { "type": "select", "label": "Day the weekly summary goes (UTC)", "options": [{ "value": "mon", "label": "Monday" }, { "value": "tue", "label": "Tuesday" }, { "value": "wed", "label": "Wednesday" }, { "value": "thu", "label": "Thursday" }, { "value": "fri", "label": "Friday" }, { "value": "sat", "label": "Saturday" }, { "value": "sun", "label": "Sunday" }], "default": "mon" },
+			"quietDays": { "type": "number", "label": "Alert when a programme has clicks but no conversions for (days)", "default": 30, "min": 7, "max": 180 },
+			"dropPercent": { "type": "number", "label": "Alert when a week's clicks fall on the week before by (percent)", "default": 50, "min": 10, "max": 95 },
+			"reportCurrency": { "type": "string", "label": "Reporting currency (ISO code) for converted totals; empty shows original currencies only", "default": "" },
+			"exchangeRates": { "type": "string", "label": "Exchange rates into the reporting currency, one per line as CODE=rate (1 CODE is worth rate), or a JSON object", "default": "", "multiline": true },
+			"ratesDate": { "type": "string", "label": "Date the exchange rates are from (YYYY-MM-DD)", "default": "" }
 		}
 	}
 }

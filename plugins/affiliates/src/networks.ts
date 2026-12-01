@@ -57,7 +57,7 @@ export const validHost = (h: string) => HOST.test(h);
 
 function withQuery(u: URL, ...pairs: string[]): URL {
 	const out = new URL(u);
-	for (let i = 0; i < pairs.length; i += 2) if (pairs[i + 1]) out.searchParams.set(pairs[i]!, pairs[i + 1]!);
+	for (let i = 0; i < pairs.length; i += 2) out.searchParams.set(pairs[i]!, pairs[i + 1]!);
 	return out;
 }
 
@@ -112,7 +112,7 @@ const LIST: Network[] = [
 			{ key: "campaign_id", label: "Campaign id", help: "The third number in the brand's tracking link.", required: true },
 		],
 		build: (l) => {
-			const domain = (l.programme.tracking_domain ?? "").trim().toLowerCase();
+			const domain = l.programme.tracking_domain!.trim().toLowerCase();
 			if (!validHost(domain)) throw new SettingsError("tracking_domain");
 			const u = new URL(`https://${domain}/c/${encodeURIComponent(l.account.media_partner_id!)}/${encodeURIComponent(l.programme.ad_id!)}/${encodeURIComponent(l.programme.campaign_id!)}`);
 			return withQuery(u, "subId1", l.click, "u", l.destination.toString());
@@ -160,8 +160,8 @@ const LIST: Network[] = [
 		account: [],
 		programme: [{ key: "camref", label: "Camref", required: true }],
 		build: (l) => {
-			const camref = (l.programme.camref ?? "").trim();
-			if (!camref || /[/:?#]/.test(camref)) throw new SettingsError("camref");
+			const camref = l.programme.camref!.trim();
+			if (/[/:?#]/.test(camref)) throw new SettingsError("camref");
 			return new URL(`https://prf.hn/click/camref:${encodeURIComponent(camref)}/pubref:${encodeURIComponent(l.click)}/destination:${encodeURIComponent(l.destination.toString())}`);
 		},
 		report: {
@@ -285,6 +285,12 @@ const LIST: Network[] = [
 export const NETWORKS: Record<string, Network> = Object.fromEntries(LIST.map((n) => [n.key, n]));
 export const networkKeys = LIST.map((n) => n.key);
 
+/** A network's name; a key no longer listed (stored by an older version) shows as itself. */
+export const networkName = (key: string) => NETWORKS[key]?.name ?? key;
+
+/** A programme's hosts: its own, else the network's (a travel network is itself the merchant). */
+export const hostsOf = (p: { hosts: string[]; network: string }) => (p.hosts.length ? p.hosts : (NETWORKS[p.network]?.hosts ?? []));
+
 /** Build the tracked link, checking required settings. Throws SettingsError naming the first missing one. */
 export function buildLink(networkKey: string, l: BuildInput): URL {
 	const n = NETWORKS[networkKey];
@@ -346,7 +352,6 @@ export function toMinor(raw: string | null): number | null {
 	else if (lastDot >= 0) decimal = /^\d{1,3}(\.\d{3}){2,}$/.test(t) ? null : ".";
 	const [whole, frac = ""] = decimal ? [t.slice(0, t.lastIndexOf(decimal)), t.slice(t.lastIndexOf(decimal) + 1)] : [t, ""];
 	const digits = whole.replace(/[.,]/g, "");
-	if (/[.,]/.test(frac) || (!digits && !frac)) return null;
 	// Exact decimal rounding, half away from zero, without binary floating point.
 	const padded = `${frac}000`;
 	let minor = Number(digits || "0") * 100 + Number(padded.slice(0, 2));

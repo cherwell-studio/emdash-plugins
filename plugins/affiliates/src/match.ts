@@ -41,7 +41,16 @@ export interface Decorated {
 	rel: string;
 	isAffiliate: boolean;
 	programme: string | null;
+	/** Where on the page the link sits (`hero`, `inline`…), when given and valid. */
+	placement?: string | null;
 }
+
+/** A placement key: lowercase letters, digits and hyphens, at most 40. Anything else is dropped. */
+export const PLACEMENT = /^[a-z0-9-]{1,40}$/;
+export const placementOf = (v: unknown): string | null => (typeof v === "string" && PLACEMENT.test(v) ? v : null);
+
+/** The query parameter a tracked link carries its placement in. It stops at /go/: the merchant never sees it. */
+export const PLACEMENT_PARAM = "pl";
 
 export function hostOf(url: string): string | null {
 	try {
@@ -78,8 +87,13 @@ export function programmeForHost(programmes: PublicProgramme[], host: string, au
 	return best;
 }
 
+export interface DecorateOptions {
+	/** Where on the page the link sits. Must match `^[a-z0-9-]{1,40}$`, else it's left off. */
+	placement?: string | null;
+}
+
 export interface Matcher {
-	decorate(href: string, rel?: string | null): Decorated;
+	decorate(href: string, rel?: string | null, opts?: DecorateOptions): Decorated;
 	hasAffiliateLinks(value: unknown): boolean;
 }
 
@@ -96,15 +110,21 @@ export function matcher(config: PublicConfig, ownHosts: string[] = []): Matcher 
 	const addRel = (rel: string | null | undefined) => [...new Set([...(rel ?? "").split(/\s+/).filter(Boolean), "sponsored", "noopener"])].join(" ");
 	const plain = (href: string, rel?: string | null): Decorated => ({ href, rel: rel ?? "", isAffiliate: false, programme: null });
 
-	function decorate(href: string, rel?: string | null): Decorated {
+	function decorate(href: string, rel?: string | null, opts: DecorateOptions = {}): Decorated {
 		if (!href) return plain(href, rel);
-		// 1. A managed link written as its path, relative or on our own host.
+		const asked = placementOf(opts.placement);
+		const tracked = (to: string, programme: string, given: string | null = null): Decorated => {
+			const placement = asked ?? given;
+			return { href: placement ? `${to}${to.includes("?") ? "&" : "?"}${PLACEMENT_PARAM}=${placement}` : to, rel: addRel(rel), isAffiliate: true, programme, placement };
+		};
+		// 1. A managed link written as its path, relative or on our own host (a placement already on it is kept).
 		let path: string | null = null;
-		if (href.startsWith(prefix)) path = href;
+		let query = "";
+		if (href.startsWith(prefix)) [path, query = ""] = href.split("?") as [string, string?];
 		else {
 			try {
 				const u = new URL(href);
-				if (own.has(u.hostname.toLowerCase().replace(/^www\./, "")) && u.pathname.startsWith(prefix)) path = u.pathname;
+				if (own.has(u.hostname.toLowerCase().replace(/^www\./, "")) && u.pathname.startsWith(prefix)) [path, query] = [u.pathname, u.search.slice(1)];
 			} catch {
 				/* not absolute */
 			}
@@ -112,20 +132,20 @@ export function matcher(config: PublicConfig, ownHosts: string[] = []): Matcher 
 		if (path) {
 			const link = bySlug.get(path.slice(prefix.length).replace(/\/$/, ""));
 			const p = link ? byId.get(link.programmeId) : null;
-			return p?.active ? { href: path, rel: addRel(rel), isAffiliate: true, programme: p.name } : plain(href, rel);
+			return p?.active ? tracked(path, p.name, placementOf(new URLSearchParams(query).get(PLACEMENT_PARAM))) : plain(href, rel);
 		}
 		const n = normalise(href);
 		if (!n) return plain(href, rel);
 		// 2. A managed link's exact destination.
 		const managed = byDest.get(n);
 		const mp = managed ? byId.get(managed.programmeId) : null;
-		if (managed && mp?.active) return { href: `${prefix}${managed.slug}`, rel: addRel(rel), isAffiliate: true, programme: mp.name };
+		if (managed && mp?.active) return tracked(`${prefix}${managed.slug}`, mp.name);
 		// 3. Any link to an active programme's host.
 		const host = hostOf(href)!;
 		if (own.has(host)) return plain(href, rel);
 		const p = programmeForHost(config.programmes, host, true);
 		if (!p) return plain(href, rel);
-		return { href: `${prefix}u?to=${encodeURIComponent(href)}`, rel: addRel(rel), isAffiliate: true, programme: p.name };
+		return tracked(`${prefix}u?to=${encodeURIComponent(href)}`, p.name);
 	}
 
 	function hasAffiliateLinks(value: unknown, depth = 0): boolean {

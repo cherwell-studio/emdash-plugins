@@ -117,3 +117,14 @@ describe("the other helpers", () => {
 		expect(await newsletter(ctx).config()).toEqual({ ok: true, topics: [] });
 	});
 });
+
+describe("the preference centre with nothing given", () => {
+	it("asks with empty s and k when the link has none, and sends only what the form holds", async () => {
+		const { ctx, seen } = page({ url: "https://example.com/newsletter/manage" });
+		await newsletter(ctx).preferences();
+		expect(Object.fromEntries(seen[0]!.url.searchParams)).toEqual({ s: "", k: "" });
+		const posted = page({ url: "https://example.com/newsletter/manage?s=sub_1&k=key", form: { frequency: "" } });
+		await newsletter(posted.ctx).updateFromForm();
+		expect(posted.seen[0]!.body).toEqual({ s: "sub_1", k: "key" });
+	});
+});

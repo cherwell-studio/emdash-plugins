@@ -51,6 +51,7 @@
 			{ "path": "/subscribers", "label": "Subscribers", "icon": "users", "group": "Newsletter" },
 			{ "path": "/digest", "label": "Digest", "icon": "newspaper", "group": "Newsletter" },
 			{ "path": "/privacy", "label": "Data requests", "icon": "shield-check", "group": "Newsletter" },
+			{ "path": "/emails", "label": "Emails", "icon": "envelope", "group": "Newsletter" },
 			{ "path": "/webhooks", "label": "Webhooks", "icon": "plugs", "group": "Newsletter" },
 			{ "path": "/audit", "label": "Audit trail", "icon": "clock-counter-clockwise", "group": "Newsletter" }
 		],

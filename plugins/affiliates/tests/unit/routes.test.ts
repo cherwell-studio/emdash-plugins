@@ -154,10 +154,10 @@ describe("public routes", () => {
 		expect(await postback(t, pb(`id=T1&commission=10&occurred_at=2026-10-31T23:00:00Z`))).toMatchObject({ outcome: "unchanged", matched: true });
 		// Moved into November with a new amount: October loses it, November gains it.
 		await postback(t, pb(`id=T1&commission=12&status=approved&occurred_at=2026-11-01T01:00:00Z`));
-		expect(((await t.kv.get("month:2026-10")) as any).byProgramme).toMatchObject({ [t.storage.programmes!.all()[0]!.id]: { EUR: { count: 0, commission: 0, approved: 0 } } });
-		expect(((await t.kv.get("month:2026-11")) as any).byPage["/stay/feathers"].EUR).toEqual({ count: 1, commission: 1200 });
+		expect(((await t.kv.get("conv:2026-10-31")) as any).by.programme).toMatchObject({ [t.storage.programmes!.all()[0]!.id]: { EUR: { count: 0, commission: 0, approved: 0 } } });
+		expect(((await t.kv.get("conv:2026-11-01")) as any).by.page["/stay/feathers"].EUR).toEqual({ count: 1, commission: 1200, approved: 1200, amount: 0, sales: 0 });
 		await postback(t, pb("id=T1&commission=-12&status=declined"));
-		expect(((await t.kv.get("month:2026-11")) as any).byPage["/stay/feathers"].EUR).toEqual({ count: 0, commission: 0 });
+		expect(((await t.kv.get("conv:2026-11-01")) as any).by.page["/stay/feathers"].EUR).toEqual({ count: 0, commission: 0, approved: 0, amount: 0, sales: 0 });
 		const conv = t.storage.conversions!.all()[0]!.data as Record<string, unknown>;
 		expect(conv).toMatchObject({ status: "declined", commission: -1200, currency: "EUR", occurredAt: "2026-11-01T01:00:00.000Z" });
 		// Without a usable date, the conversion keeps its date; a new one takes today.
@@ -229,7 +229,7 @@ describe("editor and admin routes", () => {
 		await postback(t, pb(`id=T1&click=${cid}&commission=10&status=approved`));
 		await postback(t, pb(`id=T2&commission=5`));
 		await t.kv.set("day:2020-01-01", { clicks: 9, byProgramme: { x: 9 }, byPage: {} });
-		await t.kv.set("month:2020-01", { byProgramme: { x: { GBP: { count: 1, commission: 1, approved: 0 } } }, byPage: {} });
+		await t.kv.set("conv:2020-01-01", { total: { GBP: { count: 1, commission: 1, approved: 0, amount: 0, sales: 0 } }, by: { programme: { x: { GBP: { count: 1, commission: 1, approved: 0, amount: 0, sales: 0 } } } } });
 		const rep = await api(t, "report", {}, EDITOR);
 		expect(rep).toMatchObject({ ok: true, days: 30, clicks: 1 });
 		expect(rep.programmes.map((p: { name: string }) => p.name)).toEqual(["Sykes Cottages", "Unmatched"]);

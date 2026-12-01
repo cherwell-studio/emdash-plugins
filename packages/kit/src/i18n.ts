@@ -49,7 +49,8 @@ export function localeOf(routeCtx: { ui?: { locale?: string } } | undefined): st
 export function money(minor: number, currency: string, locale = "en-GB"): string {
 	try {
 		const format = new Intl.NumberFormat(locale, { style: "currency", currency });
-		const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
+		// A currency format always resolves its fraction digits.
+		const digits = format.resolvedOptions().maximumFractionDigits!;
 		return format.format(minor / 10 ** digits);
 	} catch {
 		return `${(minor / 100).toFixed(2)} ${currency}`;

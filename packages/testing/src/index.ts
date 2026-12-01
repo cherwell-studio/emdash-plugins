@@ -37,6 +37,8 @@ export interface TestContextOptions {
 	content?: Record<string, Array<Record<string, unknown> & { id: string }>>;
 	/** Public addresses `ctx.content.getPublicUrl` returns, keyed `collection:id`. */
 	publicUrls?: Record<string, string>;
+	/** Give the context `ctx.schema` (as `schema:read` does): its collections are those in `content`. Default false. */
+	schema?: boolean;
 	/** Fix the clock for revision and cursor ordering. Defaults to a counter. */
 	now?: () => number;
 }
@@ -232,7 +234,8 @@ export class MemoryCollection<T = Json> {
 		const sorted = [...this.rows].filter(([, r]) => matches(r.data, where));
 		const desc = orderBy[0]?.[1] === "desc";
 		const order = (a: [string, Row], b: [string, Row]) => {
-			if (!orderBy.length) return a[1].created - b[1].created || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+			// Ids are unique, so two rows never tie on id.
+			if (!orderBy.length) return a[1].created - b[1].created || (a[0] < b[0] ? -1 : 1);
 			for (const [f, dir] of orderBy) {
 				const x = fieldOf(a[1].data, f);
 				const y = fieldOf(b[1].data, f);
@@ -244,7 +247,7 @@ export class MemoryCollection<T = Json> {
 					if (c) return c * sign;
 				}
 			}
-			return (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) * (desc ? -1 : 1);
+			return (a[0] < b[0] ? -1 : 1) * (desc ? -1 : 1);
 		};
 		sorted.sort(order);
 		let start = 0;
@@ -451,6 +454,19 @@ export function createTestContext(opts: TestContextOptions = {}): TestContext {
 			},
 		},
 	};
+	if (opts.schema) {
+		const info = (slug: string) => ({ slug, label: slug, labelSingular: null, description: null, supports: [], hasSeo: false, titleField: null, dateField: null, urlPattern: null, routable: false, hidden: false, fields: [] });
+		ctx.schema = {
+			async listCollections() {
+				calls.hit("schema.listCollections");
+				return [...content.keys()].map(info);
+			},
+			async getCollection(slug: string) {
+				calls.hit("schema.getCollection");
+				return content.has(slug) ? info(slug) : null;
+			},
+		};
+	}
 	if (opts.email !== false)
 		ctx.email = {
 			async send(message: SentEmail) {

@@ -36,11 +36,16 @@ In a Cloudflare sandbox every host call (`ctx.storage`, `ctx.kv`, `ctx.settings`
 | `migrate` | Stored-data versions, one migration step per call |
 | `fields` | Custom fields an install adds through a JSON setting |
 | `signing` | Short-lived signed links for downloads and images an admin opens directly |
+| `email`, `email-screens` | Emails as templates a site can rewrite, laid out like EmDash's own, and the Emails screen to edit them ([Email templates](emails.md)) |
 | `csv`, `png`, `crypto`, `i18n`, `blocks`, `screens` | CSV parsing, a PNG encoder, hashing and tokens, message catalogues, Block Kit helpers, the shared webhook and audit screens |
 
 ## Site helpers
 
-Some things only the site can do: answer on its own paths (`/s/<code>`, `/go/<slug>`), redirect to another host, or render a form. Each plugin ships small helpers for that in `src/astro.ts` (and `src/assertion.ts`, `src/match.ts` where needed). `tsdown` compiles them to `dist/helpers` with type declarations, exported as `@cherwell/emdash-<slug>/astro`. They call the plugin's public routes, with a server key where the route needs one.
+Some things only the site can do: answer on its own paths (`/s/<code>`, `/go/<slug>`), redirect to another host, or render a form. Plugins that need them ship small helpers for that in `src/astro.ts` (and `src/match.ts` where needed). `tsdown` compiles them to `dist/helpers` with type declarations, exported as `@cherwell/emdash-<slug>/astro`. They call the plugin's public routes, with a server key where the route needs one.
+
+## Plugins that build on others
+
+EmDash gives each plugin its own storage and no way to call another plugin. So a plugin that builds on another reaches it over HTTP: it posts to the other plugin's `service/*` routes on the site's own address, with a key both plugins hold in their settings. The kit's `pluginService` is the client. The CRM is the one such base today: Memberships and private plugins (listing claims, a members area) keep their own records and use the CRM for organisations, people and roles. [The CRM service API](crm-service.md) is the contract.
 
 ## Tests
 
@@ -49,7 +54,7 @@ Each plugin has two test projects:
 - **sandbox** (`tests/*.test.ts`): `@emdash-cms/plugin-test` builds the plugin and runs it through Worker Loader, EmDash's production sandbox wrapper and the host bridge, on workerd. Tests call routes, hooks and crons through the sandbox boundary, as EmDash would. Every test fails if any invocation went over the call budget. These are the source of truth for host behaviour.
 - **unit** (`tests/unit/**`): the plugin's source imported directly in Node, run against `@cherwell/emdash-testing`, an in-memory `PluginContext` that follows the host's rules where they matter (storage refuses queries on fields the manifest doesn't index, cursor paging, revisions, guarded updates) and counts host calls. These are fast and are what coverage measures.
 
-`pnpm coverage` runs the unit projects with coverage. CI fails a package that drops below **95% of lines, statements and functions, or 90% of branches**. `packages/testing` has its own tests that pin the in-memory context to the host's behaviour.
+`pnpm coverage` runs the unit projects with coverage. CI fails a package that drops below **100% of lines, statements, functions or branches**. Code that can never run is deleted, not covered with ignore comments. `packages/testing` has its own tests that pin the in-memory context to the host's behaviour.
 
 ## Rate limits
 

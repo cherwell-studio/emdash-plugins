@@ -9,12 +9,16 @@ This is `@cherwell/emdash-affiliates` (registry slug `affiliates`) in the Cherwe
 
 ## Layout
 
-- `src/plugin.ts`: hooks (`plugin:activate`, `cron`, `content:afterSave`, `content:afterDelete`), routes and MCP tools.
-- `src/core.ts`: programmes, managed links, clicks, conversions, imports, sync, reports.
+- `src/plugin.ts`: hooks (`plugin:activate`, `cron`, `content:afterSave`, `content:afterDelete`), routes, MCP tools and the stored-data migrations.
+- `src/core.ts`: programmes, managed links, clicks, conversions, imports, sync.
+- `src/report.ts`: the daily totals in KV (`day:<date>` for clicks, `conv:<date>` for conversions), the report and period comparison, CSV exports, and migration 1 (counting older conversions into the totals). `src/source.ts`: traffic channels from a click's own request. Pure.
 - `src/networks.ts`: each network's settings, link builder and export mapping. `src/connectors.ts`: reporting-API sync.
-- `src/match.ts`: which links are affiliate links. Pure; shared by the plugin and the site helper.
+- `src/match.ts`: which links are affiliate links, and placements. Pure; shared by the plugin and the site helper.
+- `src/routing.ts`: where a managed link sends one click (country, split-test arm by click ID, default), tags. Pure. `src/currency.ts`: manual exchange rates and converted totals. Pure.
+- `src/opportunities.ts`: outbound links per entry (`out:<collection>:<id>`), the ranked Opportunities list and the background content scan (`scan:state`).
+- `src/panel.ts`: the editor panel (`admin.editorPanels`, route `panel`). `src/alerts.ts`: the weekly summary, alerts and their emails and webhook events (`summary:due`, `summary:last`).
 - `src/admin.ts`, `src/strings.ts`: Block Kit admin screens and their strings. `src/model.ts`: types, settings defaults, webhook event names.
-- `src/astro.ts`: the site helpers (`affiliates()`, `goRoute()`), exported as `@cherwell/emdash-affiliates/astro`. tsdown compiles `src/astro.ts` and `src/match.ts` to `dist/helpers`. They run in the site, not the sandbox.
+- `src/astro.ts`: the site helpers (`affiliates()`, `goRoute()`, `sourceScript`), exported as `@cherwell/emdash-affiliates/astro`. tsdown compiles `src/astro.ts` and `src/match.ts` to `dist/helpers`. They run in the site, not the sandbox.
 
 ## Rules
 
@@ -34,7 +38,12 @@ pnpm --filter @cherwell/emdash-affiliates test
 pnpm --filter @cherwell/emdash-affiliates build
 ```
 
-Run all four before handing off. Then, from the repo root, run `pnpm docs` to regenerate `docs/reference.md` and `llms.txt` from the build output. Don't edit those two by hand. `pnpm check` at the root runs everything, including `pnpm docs:check`.
+Run all four before handing off. Then, from the repo root, run `pnpm run docs` to regenerate `docs/reference.md` and `llms.txt` from the build output. Don't edit those two by hand. `pnpm check` at the root runs everything, including `pnpm docs:check`.
+
+- Tracking stays cookie-free: no visitor ID, IP address or cookie, and only host names and paths from referrers. Placement and source parameters stop at `/go/`; never pass them to the merchant.
+- Reports read the daily totals, never raw clicks. A new report dimension goes in the totals (with a cap per day) and in the click or conversion record, and in `NEW_DIMS` so days counted before it read as "not recorded".
+- A split test's arm comes from the click ID, never a cookie. The visitor's country only chooses among stored destinations.
+- Anything that changes where a link sends people (countries, split tests) is for administrators only, in the route and on the admin screen.
 
 ## Docs
 

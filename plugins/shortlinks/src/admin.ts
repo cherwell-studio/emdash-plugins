@@ -194,7 +194,7 @@ function inputFrom(v: Record<string, unknown>) {
 }
 
 /** `user` is the route's user: webhooks (which send link data elsewhere) are managed by administrators only. */
-export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Interaction, actor: string | null, user?: { role?: number | null } | null): Promise<View> {
+export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Interaction, actor: string, user?: { role?: number | null } | null): Promise<View> {
 	const kit = await kitInteraction(ctx, t, i, EVENTS, user);
 	if (kit) return kit;
 	const toast = (view: View, ok: boolean, message: string): View => ({ ...view, toast: { type: ok ? "success" : "error", message } });

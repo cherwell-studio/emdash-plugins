@@ -3,6 +3,7 @@ import type { PluginContext } from "emdash/plugin";
 
 import { loadSettings } from "@cherwell/emdash-kit";
 import type { Status } from "./networks";
+import type { Channel, Utm } from "./source";
 
 export interface Programme {
 	name: string;
@@ -23,6 +24,27 @@ export interface Programme {
 	updatedAt: string;
 }
 
+/** Where a geo or split-test destination goes, and the programme that tracks it (null: sent untracked). */
+export interface Target {
+	url: string;
+	programmeId: string | null;
+}
+
+/** One arm of a split test. */
+export interface Variant extends Target {
+	/** `a` to `d`. */
+	key: string;
+	/** Share of clicks, relative to the other arms (1–100). */
+	weight: number;
+}
+
+export interface Split {
+	/** Numbers each test on a link, so a later test's clicks never mix with an earlier one's. */
+	id: number;
+	startedAt: string;
+	variants: Variant[];
+}
+
 export interface Link {
 	slug: string;
 	programmeId: string;
@@ -32,6 +54,15 @@ export interface Link {
 	createdAt: string;
 	/** Link health: the last check's HTTP status and when. */
 	health: { status: number | null; at: string } | null;
+	/** Labels for filtering and reports (`cottages`, `newsletter`). Optional; absent on older links and clicks. */
+	tags?: string[];
+	/** Per-country destinations (ISO 3166 alpha-2 → target); the default destination serves everyone else. Optional; absent on older links and clicks. */
+	geo?: Record<string, Target> | null;
+	/** A running split test. Optional; absent on older links and clicks. */
+	split?: Split | null;
+	/** The last split test ended, and the arm kept. */
+	lastSplit?: (Split & { endedAt: string; kept: string | null }) | null;
+	updatedAt?: string;
 }
 
 /** One click. No visitor identifier, address or cookie: only what the report needs. */
@@ -44,9 +75,31 @@ export interface Click {
 	country: string | null;
 	day: string;
 	at: string;
+	/** Where on the page the link sat (`hero`, `inline`…). Absent on clicks recorded before 1.1. */
+	placement?: string | null;
+	/** How the visitor reached the page. Absent on clicks recorded before 1.1. */
+	channel?: Channel | null;
+	/** The referring site's host (never a path), for search, social, email and referral clicks. */
+	referrer?: string | null;
+	/** The page URL's (or link's) UTM tags, for campaign clicks. */
+	utm?: Utm | null;
+	/** Which of a geo or split link's destinations served: `geo:DE`, `split2:b` or `default`. Optional; absent on older links and clicks. */
+	served?: string | null;
+	/** The managed link's tags when clicked. Optional; absent on older links and clicks. */
+	tags?: string[] | null;
 }
 
-export interface Conversion {
+/** What a conversion inherits from the click it was matched to, so earnings can be split the same ways. */
+export interface Attribution {
+	linkId?: string | null;
+	placement?: string | null;
+	channel?: Channel | null;
+	utm?: Utm | null;
+	served?: string | null;
+	tags?: string[] | null;
+}
+
+export interface Conversion extends Attribution {
 	network: string;
 	externalId: string;
 	programmeId: string | null;
@@ -60,6 +113,8 @@ export interface Conversion {
 	occurredAt: string;
 	importId: string | null;
 	updatedAt: string;
+	/** Set once the conversion's current values are counted in the daily report totals (1.1 and later). */
+	rolled?: number | null;
 }
 
 export interface ImportRun {
@@ -107,10 +162,31 @@ export const SETTINGS = {
 	healthDays: 7,
 	/** Days to keep delivered and failed webhook records. */
 	deliveryDays: 30,
+	/** Extra traffic sources, one `host=channel` per line; they win over the built-in lists. */
+	sourceHosts: "",
+	/** Hosts never listed as opportunities, one per line (`name.*` for every country domain). */
+	opportunityIgnore: "",
+	/** The weekly summary and alerts, by email and webhook. Off by default. */
+	weeklySummary: false,
+	/** Who gets the weekly summary: email addresses, one per line or comma-separated (at most 5). */
+	summaryTo: "",
+	/** The day (UTC) the weekly summary goes: mon … sun. */
+	summaryDay: "mon",
+	/** Alert when a programme has had clicks but no conversions for this many days. */
+	quietDays: 30,
+	/** Alert when a week's clicks fall by at least this percentage on the week before. */
+	dropPercent: 50,
+	/** One currency to convert report totals into, at the rates below. Empty: original currencies only. */
+	reportCurrency: "",
+	/** Manual rates into the reporting currency: `CODE=rate` lines or a JSON object. Never looked up. */
+	exchangeRates: "",
+	/** The date the rates are from, shown with every converted total. */
+	ratesDate: "",
 };
 export type Settings = typeof SETTINGS;
 
-const clamp = (n: number, min: number, max: number, fallback: number) => (Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback);
+/** The kit's loader keeps a stored value that isn't a finite number at its default, so `n` is always one. */
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(n)));
 
 /** Settings with defaults, held to the ranges the manifest declares (a value stored through the API isn't checked). */
 export async function settings(ctx: PluginContext): Promise<Settings> {
@@ -121,16 +197,37 @@ export async function settings(ctx: PluginContext): Promise<Settings> {
 		...s,
 		prefix: /^\/?[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*\/?$/.test(prefix) ? `/${prefix.replace(/^\/|\/$/g, "")}/` : SETTINGS.prefix,
 		currency: /^[A-Z]{3}$/.test(currency) ? currency : SETTINGS.currency,
-		clickDays: clamp(s.clickDays, 30, 800, SETTINGS.clickDays),
-		auditDays: clamp(s.auditDays, 30, 3650, SETTINGS.auditDays),
-		syncDays: clamp(s.syncDays, 1, 90, SETTINGS.syncDays),
-		healthDays: clamp(s.healthDays, 1, 90, SETTINGS.healthDays),
-		deliveryDays: clamp(s.deliveryDays, 1, 365, SETTINGS.deliveryDays),
+		clickDays: clamp(s.clickDays, 30, 800),
+		auditDays: clamp(s.auditDays, 30, 3650),
+		syncDays: clamp(s.syncDays, 1, 90),
+		healthDays: clamp(s.healthDays, 1, 90),
+		deliveryDays: clamp(s.deliveryDays, 1, 365),
 		dateOrder: s.dateOrder === "dmy" ? "dmy" : "mdy",
+		summaryDay: WEEKDAYS.includes(String(s.summaryDay)) ? String(s.summaryDay) : SETTINGS.summaryDay,
+		quietDays: clamp(s.quietDays, 7, 180),
+		dropPercent: clamp(s.dropPercent, 10, 95),
+		reportCurrency: /^[A-Z]{3}$/.test(String(s.reportCurrency).trim().toUpperCase()) ? String(s.reportCurrency).trim().toUpperCase() : "",
+		ratesDate: /^\d{4}-\d{2}-\d{2}$/.test(String(s.ratesDate).trim()) ? String(s.ratesDate).trim() : "",
 	};
 }
 
-export const EVENTS = ["affiliates.programme.saved", "affiliates.link.created", "affiliates.link.retired", "affiliates.conversion.created", "affiliates.conversion.updated", "affiliates.import.finished"];
+/** `summaryDay` values, Monday first; index + 1 is the ISO weekday. */
+export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+export const ALERT_EVENTS = ["affiliates.alert.link_failing", "affiliates.alert.programme_ending", "affiliates.alert.no_conversions", "affiliates.alert.clicks_dropped"] as const;
+
+export const EVENTS = [
+	"affiliates.programme.saved",
+	"affiliates.link.created",
+	"affiliates.link.updated",
+	"affiliates.link.retired",
+	"affiliates.split.ended",
+	"affiliates.conversion.created",
+	"affiliates.conversion.updated",
+	"affiliates.import.finished",
+	"affiliates.summary.weekly",
+	...ALERT_EVENTS,
+];
 
 /** Account settings per network live in KV: `account:<network>`. */
 export const accountKey = (network: string) => `account:${network}`;

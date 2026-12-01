@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { ADMIN, BUDGET, click, listing, measured, orgWithOwner, page, pub, rows, setup, staff, submit, text } from "./helpers";
+import { ADMIN, BUDGET, click, listing, measured, orgWithOwner, page, rows, service, setup, staff, submit, text } from "./helpers";
 import { enqueue } from "../../src/importer";
-import { addMonths, today } from "../../src/model";
 
 const content = { listing: [listing("one", { website: "https://hooky.example" }), listing("gone", {}, "draft")] };
 
 describe("admin pages", () => {
 	it("renders every page for an empty install within budget", async () => {
 		const t = await setup();
-		for (const p of ["/organisations", "/renewals", "/claims", "/tasks", "/import", "/privacy", "/webhooks", "/audit", "widget:overview", "/unknown"]) {
+		for (const p of ["/organisations", "/tasks", "/import", "/privacy", "/webhooks", "/audit", "widget:overview", "/unknown"]) {
 			const { result, calls } = await measured(t, () => page(t, p, ADMIN));
 			expect(calls).toBeLessThanOrEqual(BUDGET);
 			expect(result.blocks.length).toBeGreaterThan(0);
@@ -61,11 +60,12 @@ describe("admin pages", () => {
 		expect(rows<any>(t, "organisations")[0]!.data.status).toBe("prospect");
 	});
 
-	it("shows a full organisation, with entries, people, terms, timeline and tasks", async () => {
-		const t = await setup({ scopes: "north,south" }, { content });
+	it("shows a full organisation, with entries, people, plans, timeline and tasks", async () => {
+		const t = await setup({}, { content });
 		const orgId = await orgWithOwner(t, "Hooky", "sam@hooky.example", { entries: ["listing:one", "listing:gone", "listing:nothere"] });
-		await staff(t, "memberships/record", { memberId: orgId, plan: "gold", scope: "north", amount: 99, paid: true });
-		await staff(t, "memberships/record", { memberId: orgId, plan: "gold", scope: "south" });
+		expect(text(await submit(t, "open_org", { orgId }))).toContain('"label":"Plans","value":"—"');
+		// Memberships keeps the active plans on the organisation, through the service API.
+		await service(t, "organisation/update", { id: orgId, actor: "system", plans: { north: "gold", south: "silver" } });
 		await submit(t, `note:${orgId}`, { kind: "call", text: "Spoke to Sam", visible: true });
 		await submit(t, `note:${orgId}`, { kind: "weird", text: "Odd kind" });
 		await submit(t, `note:${orgId}`, { text: "" });
@@ -73,9 +73,13 @@ describe("admin pages", () => {
 		const { result: view, calls } = await measured(t, () => submit(t, "open_org", { orgId }));
 		expect(calls).toBeLessThanOrEqual(BUDGET);
 		const s = text(view);
-		for (const want of ["Listing one (published)", "Listing gone (draft)", "listing:nothere", "Sam ★", "£99.00", "Spoke to Sam", "Chase invoice", "north", "mark_paid", "cancel_term", "unlink_entry", "archive"]) expect(s).toContain(want);
+		for (const want of ["Listing one (published)", "Listing gone (draft)", "listing:nothere", "Sam ★", '"label":"Plans","value":"gold (north), silver (south)"', "Spoke to Sam", "Chase invoice", "unlink_entry", "archive"]) expect(s).toContain(want);
+		expect(s).not.toContain("mark_paid");
 		expect(rows<any>(t, "activities").find((a) => a.data.text === "Odd kind")!.data.kind).toBe("note");
 		expect(rows<any>(t, "activities").filter((a) => a.data.text === "")).toEqual([]);
+		// Without scopes, a plan shows on its own.
+		await service(t, "organisation/update", { id: orgId, actor: "system", plans: { "": "gold" } });
+		expect(text(await submit(t, "open_org", { orgId }))).toContain('"label":"Plans","value":"gold"');
 	});
 
 	it("manages people and roles from the organisation page", async () => {
@@ -92,29 +96,6 @@ describe("admin pages", () => {
 		expect((await submit(t, `role:${orgId}`, { linkId: owner.id, role: "__remove" })).toast).toMatchObject({ type: "success" });
 		expect(rows<any>(t, "links").find((l) => l.id === owner.id)!.data.until).toBeTruthy();
 		expect((await submit(t, `role:${orgId}`, { linkId: "lnk_missing", role: "contact" })).toast).toMatchObject({ type: "error" });
-	});
-
-	it("records, pays and cancels terms from the organisation page and the renewals page", async () => {
-		const t = await setup();
-		const orgId = await orgWithOwner(t);
-		expect((await submit(t, `term:${orgId}`, { plan: "", startsOn: "" })).toast).toMatchObject({ type: "error" });
-		expect((await submit(t, `term:${orgId}`, { plan: "gold", startsOn: "2026-01-01", amount: "120", invoiceRef: "INV-9" })).toast).toMatchObject({ type: "success", message: "Membership recorded" });
-		const term = rows<any>(t, "memberships")[0]!;
-		expect(term.data).toMatchObject({ amountMinor: 12000, invoiceRef: "INV-9", status: "pending" });
-		expect((await click(t, "mark_paid", term.id)).toast).toMatchObject({ type: "success" });
-		expect((await click(t, "mark_paid", term.id)).toast).toMatchObject({ type: "error", message: "Only a term awaiting payment can be marked paid." });
-		expect((await click(t, "cancel_term", term.id)).toast).toMatchObject({ type: "success" });
-		expect((await click(t, "cancel_term", term.id)).toast).toMatchObject({ type: "error" });
-		// A person's term goes back to the renewals page.
-		const personId = rows<any>(t, "people")[0]!.id;
-		const { id } = await staff(t, "memberships/record", { memberType: "person", memberId: personId, plan: "bronze", startsOn: "2026-01-01" });
-		expect(text(await click(t, "mark_paid", id))).toContain("Renewals");
-		expect(text(await click(t, "cancel_term", id))).toContain("Renewals");
-		const soon = await staff(t, "memberships/record", { memberType: "person", memberId: personId, plan: "bronze", startsOn: addMonths(today(), -11), paid: true });
-		expect(soon.ok).toBe(true);
-		expect(text(await page(t, "/renewals"))).toContain('"member":"Sam"');
-		expect((await click(t, "run_renewals")).toast).toMatchObject({ type: "success" });
-		expect(text(await page(t, "/renewals"))).toContain("Last checked");
 	});
 
 	it("links and unlinks entries, refusing malformed refs and taken entries", async () => {
@@ -148,23 +129,6 @@ describe("admin pages", () => {
 		expect(text(await click(t, "task_done", tasks.find((x) => x.data.title === "Org task")!.id))).toContain("Hook Norton Brewery");
 		expect((await click(t, "task_done", "tsk_missing")).toast).toMatchObject({ type: "error" });
 		expect(text(await page(t, "widget:overview"))).toContain("Tasks due");
-	});
-
-	it("decides claims from the claims page", async () => {
-		const t = await setup({}, { content });
-		await pub(t, "claims/submit", { entry: "listing:one", name: "Sam", email: "sam@hooky.example", jobTitle: "Owner" });
-		const token = new URL(t.sent.at(-1)!.text.match(/https?:\/\/\S+/)![0]).searchParams.get("t")!;
-		await pub(t, "claims/confirm", { t: token });
-		const claimsPage = text(await page(t, "/claims"));
-		expect(claimsPage).toContain("Sam <sam@hooky.example>, Owner");
-		expect(claimsPage).toContain("decide_claim");
-		const id = rows(t, "claims")[0]!.id;
-		// Bug: the admin passed any decision through, so a bogus value set the claim's status to nothing.
-		expect((await submit(t, "decide_claim", { claimId: id, decision: "bogus" })).toast).toMatchObject({ type: "error" });
-		expect(rows<any>(t, "claims")[0]!.data.status).toBe("verified");
-		expect((await submit(t, "decide_claim", { claimId: id, decision: "reject" })).toast).toMatchObject({ type: "error", message: "Give a reason when rejecting." });
-		expect((await submit(t, "decide_claim", { claimId: id })).toast).toMatchObject({ type: "success" });
-		expect(rows<any>(t, "claims")[0]!.data.status).toBe("approved");
 	});
 
 	it("continues an import from the admin", async () => {

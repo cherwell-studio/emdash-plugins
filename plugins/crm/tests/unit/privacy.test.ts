@@ -1,23 +1,22 @@
 import { callRoute } from "@cherwell/emdash-testing";
 import { describe, expect, it } from "vitest";
 
-import { ADMIN, BUDGET, EDITOR, asMember, click, listing, measured, orgWithOwner, page, plugin, pub, rows, setup, staff, submit, text } from "./helpers";
+import { ADMIN, BUDGET, EDITOR, click, measured, orgWithOwner, page, plugin, pub, rows, service, setup, staff, submit, text } from "./helpers";
 
-const content = { listing: [listing("one")] };
 const SAM = "sam@hooky.example";
 
 async function withData() {
-	const t = await setup({ personFields: JSON.stringify([{ key: "dietary", label: "Dietary", type: "text", personal: true }, { key: "badge", label: "Badge", type: "text" }]) }, { content });
+	const t = await setup({ personFields: JSON.stringify([{ key: "dietary", label: "Dietary", type: "text", personal: true }, { key: "badge", label: "Badge", type: "text" }]) });
 	const a = await orgWithOwner(t, "A", "boss@a.example");
 	await submit(t, `add_person:${a}`, { email: SAM, name: "Sam", role: "manager" });
 	const b = await orgWithOwner(t, "B", SAM);
 	await submit(t, `add_person:${b}`, { email: "co@b.example", role: "owner" });
 	const samId = rows<any>(t, "people").find((p) => p.data.email === SAM)!.id;
 	await staff(t, "people/update", { id: samId, email: SAM, custom: { dietary: "vegan", badge: "B-1" } });
-	await staff(t, "memberships/record", { memberType: "person", memberId: samId, plan: "gold" });
 	await staff(t, "tasks/create", { title: "Call Sam", dueOn: "2026-12-12", personId: samId });
-	await asMember(t, "member/contact", SAM, { orgId: a, message: "Hello from Sam" });
-	await pub(t, "claims/submit", { entry: "listing:one", name: "Sam", email: SAM });
+	// A message Sam sent from a members area, logged through the service API, and a staff note about Sam.
+	await service(t, "activity", { orgId: a, kind: "member", text: "Hello from Sam", by: `member:${samId}`, byName: "Sam" });
+	await staff(t, "activities/add", { orgId: a, text: "Sam rang about parking" });
 	return { t, a, b, samId };
 }
 
@@ -29,22 +28,19 @@ describe("subject access and erasure", () => {
 		const d = result.data;
 		expect(d.person).toMatchObject({ id: samId, email: SAM, custom: { dietary: "vegan", badge: "B-1" } });
 		expect(d.organisations.map((o: any) => o.organisation).sort()).toEqual(["A", "B"]);
-		expect(d.memberships).toHaveLength(1);
-		expect(d.claims).toEqual([expect.objectContaining({ entry: "Listing one", status: "pending" })]);
+		// Memberships and claims are other plugins' records: they answer for them.
+		expect(d).not.toHaveProperty("memberships");
+		expect(d).not.toHaveProperty("claims");
 		expect(d.tasks).toEqual([{ title: "Call Sam", dueOn: "2026-12-12", done: false }]);
 		expect(d.messages.map((m: any) => m.text)).toEqual(["Hello from Sam"]);
 		expect(d.fieldsMarkedPersonal).toEqual(["dietary"]);
 	});
 
-	it("exports claims alone for someone who only claimed, and refuses unknown addresses", async () => {
-		const t = await setup({}, { content });
-		await pub(t, "claims/submit", { entry: "listing:one", name: "Only", email: "only@claims.example" });
-		const res = await staff(t, "privacy/export", { email: "only@claims.example" }, ADMIN);
-		expect(res.data).toMatchObject({ person: null, organisations: [], claims: [expect.anything()] });
+	it("refuses unknown addresses and bad input", async () => {
+		const t = await setup();
 		expect(await staff(t, "privacy/export", { email: "none@x.example" }, ADMIN)).toEqual({ ok: false, error: "NOT_FOUND" });
 		expect(await staff(t, "privacy/export", { email: "nope" }, ADMIN)).toMatchObject({ error: "INVALID_INPUT" });
 		expect(await staff(t, "privacy/erase", { email: "none@x.example" }, ADMIN)).toEqual({ ok: false, error: "NOT_FOUND" });
-		expect(await staff(t, "privacy/erase", { email: "only@claims.example" }, ADMIN)).toEqual({ ok: true, personId: null, claimsDeleted: 1 });
 		expect(await staff(t, "privacy/erase", { email: "" }, ADMIN)).toMatchObject({ error: "INVALID_INPUT" });
 	});
 
@@ -55,14 +51,14 @@ describe("subject access and erasure", () => {
 		expect(await callRoute(t, plugin, "privacy/erase", { email: SAM }, {})).toEqual({ ok: false, error: "FORBIDDEN" });
 	});
 
-	it("erases: anonymises, ends links, deletes own messages and claims, keeps personal fields out", async () => {
+	it("erases: anonymises, ends links, deletes their own messages, keeps personal fields out", async () => {
 		const { t, samId } = await withData();
-		expect(await staff(t, "privacy/erase", { email: SAM }, ADMIN)).toEqual({ ok: true, personId: samId, claimsDeleted: 1 });
+		expect(await staff(t, "privacy/erase", { email: SAM }, ADMIN)).toEqual({ ok: true, personId: samId });
 		const p = rows<any>(t, "people").find((x) => x.id === samId)!.data;
 		expect(p).toMatchObject({ name: "Erased person", email: `erased+${samId}@invalid`, phone: null, consent: null, custom: { badge: "B-1" } });
 		expect(rows<any>(t, "links").filter((l) => l.data.personId === samId).every((l) => l.data.until && !l.data.primary)).toBe(true);
 		expect(rows<any>(t, "activities").some((a) => a.data.text === "Hello from Sam")).toBe(false);
-		expect(rows(t, "claims")).toEqual([]);
+		expect(rows<any>(t, "activities").some((a) => a.data.text === "Sam rang about parking")).toBe(true);
 		expect(rows<any>(t, "audit").some((a) => a.data.action === "person.erase" && a.data.actor === ADMIN.id)).toBe(true);
 	});
 
@@ -99,9 +95,6 @@ describe("subject access and erasure", () => {
 
 		expect(text(await page(t, "/privacy", ADMIN))).toContain("Find what the CRM holds");
 		expect(text(await submit(t, "privacy_find", { email: "nobody@x.example" }, ADMIN))).toContain("Nobody with that email.");
-		const claimOnly = await setup({}, { content });
-		await pub(claimOnly, "claims/submit", { entry: "listing:one", name: "C", email: "c@c.example" });
-		expect(text(await submit(claimOnly, "privacy_find", { email: "c@c.example" }, ADMIN))).toContain("privacy/download");
 		const erased = await click(t, "privacy_erase", SAM, ADMIN);
 		expect(erased.toast).toMatchObject({ type: "success" });
 		const lastOwner = await setup();

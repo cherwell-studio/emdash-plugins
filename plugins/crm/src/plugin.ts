@@ -2,15 +2,13 @@ import { pluginResponse } from "emdash/plugin";
 import type { PluginContext, SandboxedPlugin } from "emdash/plugin";
 import { z } from "zod";
 
-import { type Interaction, Refusal, logFailure, budgeted, list, setBudget, deliverDue, fail, localeOf, metaOf, migrate, ok, parse, pruneAudit, pruneDeliveries, serverKeyOk, sweepRateLimits, translator, verifyLink } from "@cherwell/emdash-kit";
+import { type Interaction, Refusal, SERVICE_KEY_HEADER, logFailure, budgeted, setBudget, deliverDue, fail, localeOf, migrate, ok, parse, pruneAudit, pruneDeliveries, serverKeyOk, sweepRateLimits, translator, verifyLink } from "@cherwell/emdash-kit";
 import { handleAdmin } from "./admin";
-import { confirmClaim, decideClaim, pruneClaims, submitClaim } from "./claims";
 import { work } from "./importer";
-import { Contact, Invite, OrgUpdate, RoleChange, changeRole, contactTeam, invite, me, organisation, updateOwn } from "./member";
-import { TermInput, markPaid, recordTerm, runRenewals } from "./memberships";
 import { settings, stores } from "./model";
 import { exportPerson, erasePerson } from "./privacy";
-import { OrgInput, PersonInput, TaskInput, addTask, completeTask, createOrganisation, currentLinks, logActivity, personByEmail, updateOrganisation, updatePerson } from "./records";
+import { OrgInput, PersonInput, TaskInput, addTask, completeTask, createOrganisation, currentLinks, logActivity, updateOrganisation, updatePerson } from "./records";
+import * as svc from "./service";
 import { strings } from "./strings";
 
 type RouteCtx = { input: unknown; request: { url: string; method: string; headers: Record<string, string> }; requestMeta?: unknown; user?: { id: string; email: string; name: string | null }; ui?: { locale?: string } };
@@ -30,23 +28,29 @@ function route(name: string, handler: (r: RouteCtx, ctx: Ctx) => Promise<unknown
 }
 
 const actorOf = (r: RouteCtx) => r.user?.id ?? "api";
-function caller(r: RouteCtx) {
-	if (!r.user) throw new Refusal("SIGN_IN_REQUIRED");
-	return { userId: r.user.id, email: r.user.email.toLowerCase(), name: r.user.name };
-}
-
-/** Member routes: any signed-in user; scoping is done inside. */
-const member = (name: string, handler: (r: RouteCtx, ctx: Ctx) => Promise<unknown>, post = false) => ({
-	permission: "content:read" as const,
-	...(post ? { methods: ["POST" as const] } : {}),
-	handler: route(name, handler),
-});
 /** Staff routes: editors and above. */
 const staff = (name: string, handler: (r: RouteCtx, ctx: Ctx) => Promise<unknown>, post = false) => ({
 	permission: "content:edit_any" as const,
 	...(post ? { methods: ["POST" as const] } : {}),
 	handler: route(name, handler),
 });
+/**
+ * Service routes, for plugins built on the CRM: public, since a plugin calls them over HTTP, but only
+ * a caller holding the Service key gets past the check.
+ */
+const service = <S extends z.ZodType>(name: string, schema: S, handler: (input: z.infer<S>, ctx: Ctx, s: Awaited<ReturnType<typeof settings>>) => Promise<object> | object) => ({
+	public: true as const,
+	methods: ["POST" as const],
+	request: { body: "json" as const, headers: [SERVICE_KEY_HEADER] },
+	handler: route(`service/${name}`, async (r, ctx) => {
+		// Its own code, so a caller can tell a wrong key from a refusal it should pass on.
+		if (!(await serverKeyOk(ctx, r.request.headers[SERVICE_KEY_HEADER], "serviceKey"))) return fail("SERVICE_KEY");
+		const p = parse(schema, r.input);
+		if (!p.ok) return p;
+		return ok(await handler(p.data as z.infer<S>, ctx, await settings(ctx)));
+	}),
+});
+
 /** Data-protection routes: administrators only. */
 const admin = (name: string, handler: (r: RouteCtx, ctx: Ctx) => Promise<unknown>) => ({
 	permission: "users:manage" as const,
@@ -62,14 +66,12 @@ const OrgList = z.object({ q: z.string().max(80).optional(), status: z.enum(["pr
 const PersonFind = z.object({ email: z.string().max(254).optional(), q: z.string().max(80).optional(), cursor: z.string().max(500).optional() });
 const EmailOnly = z.object({ email: z.string().trim().toLowerCase().email() });
 const Note = z.object({ orgId: z.string().min(1).max(40), text: z.string().trim().min(1).max(4000), kind: z.enum(["note", "call", "email", "meeting"]).optional(), visibleToMember: z.boolean().optional() });
-const Decide = z.object({ id: z.string().min(1).max(40), decision: z.enum(["approve", "reject", "hold"]), reason: z.string().max(1000).optional() });
 
 const plugin: SandboxedPlugin = {
 	hooks: {
 		"plugin:activate": async (_e, raw) => {
 			const ctx = budgeted(raw, "activate");
 			await ctx.cron!.schedule("minute", { schedule: "* * * * *" });
-			await ctx.cron!.schedule("hourly", { schedule: "7 * * * *" });
 			await ctx.cron!.schedule("daily", { schedule: "20 4 * * *" });
 			await migrate(ctx, MIGRATIONS);
 		},
@@ -83,10 +85,8 @@ const plugin: SandboxedPlugin = {
 				await deliverDue(ctx);
 				await work(ctx, s);
 			}
-			if (event.name === "hourly") await runRenewals(ctx, s);
 			if (event.name === "daily") {
 				await migrate(ctx, MIGRATIONS);
-				await pruneClaims(ctx, s);
 				await pruneAudit(ctx, s.auditDays);
 				await pruneDeliveries(ctx, s.deliveryDays);
 				await sweepRateLimits(ctx, 10);
@@ -95,108 +95,22 @@ const plugin: SandboxedPlugin = {
 	},
 
 	routes: {
-		// ── Members ──
-		"member/me": member("member/me", async (r, ctx) => ok(await me(ctx, await settings(ctx), caller(r)))),
-		"member/org": member("member/org", async (r, ctx) => {
-			const p = parse(z.object({ orgId: z.string().min(1).max(40) }), r.input);
-			if (!p.ok) return p;
-			return ok(await organisation(ctx, await settings(ctx), caller(r), p.data.orgId));
+		// ── Service API, for plugins built on the CRM (docs/crm-service.md) ──
+		"service/config": service("config", z.object({}).passthrough(), (_i, _ctx, s) => svc.config(s)),
+		"service/person": service("person", svc.PersonQuery, (i, ctx, s) => svc.person(ctx, s, i)),
+		"service/organisation": service("organisation", svc.OrgQuery, (i, ctx, s) => svc.organisation(ctx, s, i)),
+		"service/organisations": service("organisations", svc.OrgSearch, (i, ctx) => svc.organisations(ctx, i)),
+		"service/entry-owner": service("entry-owner", svc.EntryQuery, (i, ctx) => svc.entryOwner(ctx, i.entry)),
+		"service/timeline": service("timeline", svc.TimelineQuery, (i, ctx) => svc.timeline(ctx, i)),
+		"service/organisation/create": service("organisation/create", svc.OrgCreate, async (i, ctx, s) => ({ id: (await svc.createOrganisation(ctx, s, { name: i.name, entries: i.entries }, i.actor, true)).id })),
+		"service/organisation/update": service("organisation/update", svc.OrgChange, (i, ctx, s) => svc.changeOrganisation(ctx, s, i)),
+		"service/person/ensure": service("person/ensure", svc.PersonEnsure, async (i, ctx, s) => {
+			const p = await svc.ensurePerson(ctx, s, { email: i.email, name: i.name }, i.actor);
+			return { id: p.id, created: p.created };
 		}),
-		"member/org/update": member(
-			"member/org/update",
-			async (r, ctx) => {
-				const p = parse(OrgUpdate, r.input);
-				if (!p.ok) return p;
-				await updateOwn(ctx, await settings(ctx), caller(r), p.data);
-				return ok({});
-			},
-			true,
-		),
-		"member/people/invite": member(
-			"member/people/invite",
-			async (r, ctx) => {
-				const p = parse(Invite, r.input);
-				if (!p.ok) return p;
-				return ok(await invite(ctx, await settings(ctx), caller(r), p.data));
-			},
-			true,
-		),
-		"member/people/role": member(
-			"member/people/role",
-			async (r, ctx) => {
-				const p = parse(RoleChange, r.input);
-				if (!p.ok) return p;
-				await changeRole(ctx, await settings(ctx), caller(r), p.data);
-				return ok({});
-			},
-			true,
-		),
-		"member/contact": member(
-			"member/contact",
-			async (r, ctx) => {
-				const p = parse(Contact, r.input);
-				if (!p.ok) return p;
-				await contactTeam(ctx, await settings(ctx), caller(r), p.data);
-				return ok({});
-			},
-			true,
-		),
-
-		// ── Site to plugin: members sign-in. Public, but only the site holds the server key. ──
-		"people/known": {
-			public: true,
-			methods: ["POST"],
-			request: { body: "json", headers: ["x-server-key"] },
-			handler: route("people/known", async (r, ctx) => {
-				if (!(await serverKeyOk(ctx, r.request.headers["x-server-key"]))) return fail("FORBIDDEN");
-				const p = parse(EmailOnly, r.input);
-				if (!p.ok) return ok({ known: false, name: null });
-				const person = await personByEmail(ctx, p.data.email);
-				const active = person ? (await currentLinks(ctx, { personId: person.id })).length > 0 : false;
-				return ok({ known: active, name: active ? person!.data.name : null });
-			}),
-		},
-		"member/send-link": {
-			public: true,
-			methods: ["POST"],
-			request: { body: "json", headers: ["x-server-key"] },
-			handler: route("member/send-link", async (r, ctx) => {
-				if (!(await serverKeyOk(ctx, r.request.headers["x-server-key"]))) return fail("FORBIDDEN");
-				const p = parse(z.object({ email: z.string().email(), link: z.string().url().max(2000), siteName: z.string().max(120).optional() }), r.input);
-				if (!p.ok) return ok({});
-				const s = await settings(ctx);
-				const person = await personByEmail(ctx, p.data.email);
-				// The key alone mustn't let anyone make the plugin mail links to other sites.
-				const allowedHosts = new Set([new URL(ctx.site.url).host, ...list(s.memberHosts)]);
-				const link = new URL(p.data.link);
-				// A web link on a known host only: "javascript://example.com/…" has the right host too.
-				if (!person || !ctx.email || !/^https?:$/.test(link.protocol) || !allowedHosts.has(link.host)) return ok({});
-				await ctx.email!.send({
-					to: person!.data.email,
-					...(s.replyTo ? { replyTo: s.replyTo } : {}),
-					subject: `Sign in to ${p.data.siteName || ctx.site.name}`,
-					text: `Hello ${person!.data.name},\n\nUse this link within ${s.signInMinutes === 1 ? "1 minute" : `${s.signInMinutes} minutes`} to sign in:\n\n${p.data.link}\n\nIf you didn't ask to sign in, ignore this email.\n${s.senderName ? `\n${s.senderName}\n` : ""}`,
-				});
-				return ok({});
-			}),
-		},
-
-		// ── Public: claims ──
-		"claims/submit": {
-			public: true,
-			methods: ["POST"],
-			handler: route("claims/submit", async (r, ctx) => submitClaim(ctx, await settings(ctx), r.input, { ip: metaOf(r).ip })),
-		},
-		/** The site's confirm page posts the emailed token here. */
-		"claims/confirm": {
-			public: true,
-			methods: ["POST"],
-			handler: route("claims/confirm", async (r, ctx) => {
-				const p = parse(z.object({ t: z.string().min(10).max(100) }), r.input);
-				if (!p.ok) return fail("INVALID_TOKEN");
-				return ok(await confirmClaim(ctx, await settings(ctx), p.data.t));
-			}),
-		},
+		"service/link": service("link", svc.LinkChange, (i, ctx, s) => svc.link(ctx, s, i)),
+		"service/activity": service("activity", svc.ActivityInput, (i, ctx) => svc.activity(ctx, i)),
+		"service/record": service("record", svc.RecordInput, (i, ctx) => svc.record(ctx, i)),
 
 		/** A subject-access download, from a signed link made on the Data requests screen. */
 		"privacy/download": {
@@ -224,16 +138,15 @@ const plugin: SandboxedPlugin = {
 		"organisations/get": staff("organisations/get", async (r, ctx) => {
 			const p = parse(Id, r.input);
 			if (!p.ok) return p;
-			const { orgs, people, memberships, activities } = stores(ctx);
+			const { orgs, people, activities } = stores(ctx);
 			const org = await orgs.get(p.data.id);
 			if (!org) return fail("NOT_FOUND");
 			const links = await currentLinks(ctx, { orgId: p.data.id });
 			const persons = await people.getMany(links.map((l) => l.data.personId));
-			const [terms, log] = await Promise.all([memberships.query({ where: { memberId: p.data.id }, limit: 20 }), activities.query({ where: { orgId: p.data.id }, orderBy: { createdAt: "desc" }, limit: 20 })]);
+			const log = await activities.query({ where: { orgId: p.data.id }, orderBy: { createdAt: "desc" }, limit: 20 });
 			return ok({
 				organisation: { id: p.data.id, ...org },
 				people: links.map((l) => ({ personId: l.data.personId, name: persons.get(l.data.personId)?.name, email: persons.get(l.data.personId)?.email, role: l.data.role, jobTitle: l.data.jobTitle, primary: l.data.primary })),
-				memberships: terms.items.map((m) => ({ id: m.id, ...m.data })),
 				timeline: log.items.map((a) => a.data),
 			});
 		}),
@@ -276,25 +189,6 @@ const plugin: SandboxedPlugin = {
 			},
 			true,
 		),
-		"memberships/record": staff(
-			"memberships/record",
-			async (r, ctx) => {
-				const p = parse(TermInput, r.input);
-				if (!p.ok) return p;
-				return ok({ id: await recordTerm(ctx, await settings(ctx), p.data, actorOf(r)) });
-			},
-			true,
-		),
-		"memberships/pay": staff(
-			"memberships/pay",
-			async (r, ctx) => {
-				const p = parse(Id.extend({ paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), r.input);
-				if (!p.ok) return p;
-				await markPaid(ctx, await settings(ctx), p.data.id, actorOf(r), p.data.paidOn);
-				return ok({});
-			},
-			true,
-		),
 		"activities/add": staff(
 			"activities/add",
 			async (r, ctx) => {
@@ -331,17 +225,6 @@ const plugin: SandboxedPlugin = {
 			},
 			true,
 		),
-		"claims/decide": staff(
-			"claims/decide",
-			async (r, ctx) => {
-				const p = parse(Decide, r.input);
-				if (!p.ok) return p;
-				await decideClaim(ctx, await settings(ctx), p.data.id, p.data.decision, p.data.reason ?? null, actorOf(r));
-				return ok({});
-			},
-			true,
-		),
-
 		// ── Data protection (administrators) ──
 		"privacy/export": admin("privacy/export", async (r, ctx) => {
 			const p = parse(EmailOnly, r.input);
@@ -363,15 +246,13 @@ const plugin: SandboxedPlugin = {
 	mcp: {
 		tools: {
 			crm_organisations_list: { description: "List CRM organisations by name prefix or status, with cursor paging.", route: "organisations/list", input: OrgList, destructive: false },
-			crm_organisation_get: { description: "Read one organisation with its people and roles, membership terms and recent timeline.", route: "organisations/get", input: Id, destructive: false },
+			crm_organisation_get: { description: "Read one organisation with its people and roles, active plans and recent timeline.", route: "organisations/get", input: Id, destructive: false },
 			crm_organisation_create: { description: "Add an organisation to the CRM.", route: "organisations/create", input: OrgInput, destructive: false },
 			crm_organisation_update: { description: "Change an organisation's details, tags, status or linked entries.", route: "organisations/update", input: OrgInput.partial().extend({ id: z.string() }), destructive: true },
 			crm_people_find: { description: "Find people by exact email or name prefix.", route: "people/find", input: PersonFind, destructive: false },
 			crm_note_add: { description: "Add a note, call, email or meeting to an organisation's timeline; visibleToMember shows it to the organisation.", route: "activities/add", input: Note, destructive: false },
-			crm_membership_record: { description: "Record a membership term for an organisation or person (paid or awaiting payment).", route: "memberships/record", input: TermInput, destructive: true },
 			crm_tasks_list: { description: "List open follow-up tasks, optionally only mine.", route: "tasks/list", input: z.object({ mine: z.boolean().optional(), cursor: z.string().optional() }), destructive: false },
 			crm_task_create: { description: "Create a follow-up task with a due date.", route: "tasks/create", input: TaskInput, destructive: false },
-			crm_claim_decide: { description: "Approve, hold or reject a verified claim (rejection needs a reason, sent to the claimant).", route: "claims/decide", input: Decide, destructive: true },
 		},
 	},
 };

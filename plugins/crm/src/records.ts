@@ -51,7 +51,7 @@ export type PersonInput = z.infer<typeof PersonInput>;
 const blank = (v: string | undefined | null) => (v === undefined ? undefined : v === "" ? null : v);
 
 /**
- * Errors that stop a save. Records made on someone's behalf (an approved claim, a member's invitation)
+ * Errors that stop a save. Records made on someone's behalf (an import, a call from another plugin)
  * can't supply required custom fields, so for those only invalid values count; staff fill the rest in later.
  */
 const blocking = (errors: Record<string, string>, automatic: boolean) => Object.values(errors).some((e) => !automatic || e !== "required");
@@ -85,7 +85,8 @@ export async function createOrganisation(ctx: PluginContext, s: Settings, input:
 	return { id: orgId, org };
 }
 
-export async function updateOrganisation(ctx: PluginContext, s: Settings, orgId: string, input: Partial<OrgInput>, actor: string): Promise<Organisation> {
+/** `plans` and `renewals` are set only by the Memberships plugin, through the service API. */
+export async function updateOrganisation(ctx: PluginContext, s: Settings, orgId: string, input: Partial<OrgInput> & { plans?: Record<string, string>; renewals?: Record<string, string> }, actor: string): Promise<Organisation> {
 	const { orgs } = stores(ctx);
 	const current = await orgs.get(orgId);
 	if (!current) throw new Refusal("NOT_FOUND");
@@ -98,9 +99,11 @@ export async function updateOrganisation(ctx: PluginContext, s: Settings, orgId:
 	if (input.email !== undefined) next.email = blank(input.email) ?? null;
 	if (input.phone !== undefined) next.phone = blank(input.phone) ?? null;
 	if (input.website !== undefined) next.website = blank(input.website) ?? null;
-	if (input.address !== undefined) next.address = input.address ?? null;
+	if (input.address !== undefined) next.address = input.address;
 	if (input.tags !== undefined) next.tags = input.tags;
 	if (input.notifyEmails !== undefined) next.notifyEmails = input.notifyEmails;
+	if (input.plans !== undefined) next.plans = input.plans;
+	if (input.renewals !== undefined) next.renewals = input.renewals;
 	if (input.custom !== undefined) {
 		const { values, errors } = validateFields(orgFieldDefs(s), { ...current.custom, ...input.custom });
 		if (Object.keys(errors).length) throw new Refusal("INVALID_INPUT");
@@ -146,21 +149,22 @@ export async function personByEmail(ctx: PluginContext, address: string) {
 /**
  * Find a person by email, or add them. An existing person is never changed
  * here: details belong to the person, not to whichever organisation adds them.
+ * Every caller adds someone on their behalf (staff adding a contact, an import,
+ * another plugin), so there are no custom values to give: required fields wait
+ * for staff to fill in.
  */
-export async function ensurePerson(ctx: PluginContext, s: Settings, input: PersonInput, actor: string, automatic = false): Promise<{ id: string; person: Person; created: boolean }> {
+export async function ensurePerson(ctx: PluginContext, s: Settings, input: { email: string; name?: string }, actor: string): Promise<{ id: string; person: Person; created: boolean }> {
 	const existing = await personByEmail(ctx, input.email);
 	if (existing) return { id: existing.id, person: existing.data, created: false };
-	const { values: custom, errors } = validateFields(personFieldDefs(s), input.custom ?? {});
-	if (blocking(errors, automatic)) throw new Refusal("INVALID_INPUT");
 	const now = new Date().toISOString();
 	const person: Person = {
 		name: input.name || input.email,
 		nameKey: nameKey(input.name || input.email),
 		email: input.email,
-		phone: blank(input.phone) ?? null,
-		tags: input.tags ?? [],
-		consent: input.consent ? { ...input.consent, at: now } : null,
-		custom,
+		phone: null,
+		tags: [],
+		consent: null,
+		custom: validateFields(personFieldDefs(s), {}).values,
 		createdAt: now,
 		updatedAt: now,
 	};
@@ -214,11 +218,11 @@ export async function currentLinks(ctx: PluginContext, where: { orgId: string } 
 }
 
 /** Add a person to an organisation. Refuses when they're already in it: changing a role is a separate, checked step. */
-export async function addToOrganisation(ctx: PluginContext, orgId: string, personId: string, input: { role: string; jobTitle?: string | null; primary?: boolean }, actor: string) {
+export async function addToOrganisation(ctx: PluginContext, orgId: string, personId: string, input: { role: string; jobTitle: string | null; primary: boolean }, actor: string) {
 	const { links } = stores(ctx);
 	const existing = await linkOf(ctx, orgId, personId);
 	if (existing && !existing.data.until) throw new Refusal("ALREADY_MEMBER");
-	const link: Link = { key: linkKey(orgId, personId), orgId, personId, role: input.role, jobTitle: input.jobTitle ?? null, primary: input.primary ?? false, since: today(), until: null };
+	const link: Link = { key: linkKey(orgId, personId), orgId, personId, role: input.role, jobTitle: input.jobTitle, primary: input.primary, since: today(), until: null };
 	await links.put(existing?.id ?? id("lnk"), link);
 	await audit(ctx, actor, "link.create", linkKey(orgId, personId), null, { role: input.role });
 	await emit(ctx, "crm.person.joined", { orgId, personId, role: input.role });

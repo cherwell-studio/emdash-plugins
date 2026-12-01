@@ -121,4 +121,13 @@ describe("signed values", () => {
 		expect(await verifyValue(t.ctx, "unsub", "sub_1", undefined)).toBe(false);
 		expect(await verifyValue(t.ctx, "unsub", "sub_1", 123)).toBe(false);
 	});
+
+	it("signs with its own key when it lost the race but the winner's key has gone", async () => {
+		const t = kitContext();
+		t.ctx.kv.get = async () => null;
+		t.ctx.kv.compareAndSet = async () => ({ applied: false });
+		const link = await signLink(budgeted(t.ctx, "a"), "p", "s");
+		expect(link).toBeTruthy();
+		expect(t.kv.keys()).toEqual([]);
+	});
 });

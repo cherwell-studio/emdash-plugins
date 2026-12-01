@@ -1,8 +1,9 @@
-import { type Catalogues, kitStrings } from "@cherwell/emdash-kit";
+import { type Catalogues, emailStrings, kitStrings } from "@cherwell/emdash-kit";
 
 export const strings: Catalogues = {
 	en: {
 		...kitStrings.en,
+		...emailStrings.en,
 		"common.cancel": "Cancel",
 		"common.save": "Save",
 		"camp.title": "Campaigns",

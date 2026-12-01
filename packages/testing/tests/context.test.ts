@@ -170,6 +170,12 @@ describe("kv, settings, email, http, content, cron", () => {
 		expect((await t.ctx.content.list("posts", { cursor: p1.cursor })).items).toEqual([{ id: "3" }]);
 		expect((await t.ctx.content.list("nope")).items).toEqual([]);
 		expect(await t.ctx.content.getPublicUrl("posts", "1")).toBe("https://x.example/one");
+		expect(t.ctx.schema).toBeUndefined();
+		const withSchema = createTestContext({ schema: true, content: { posts: [{ id: "1" }] } });
+		expect((await withSchema.ctx.schema.listCollections()).map((c: { slug: string }) => c.slug)).toEqual(["posts"]);
+		expect(await withSchema.ctx.schema.getCollection("posts")).toMatchObject({ slug: "posts", fields: [] });
+		expect(await withSchema.ctx.schema.getCollection("nope")).toBeNull();
+		expect(withSchema.calls.log).toEqual(["schema.listCollections", "schema.getCollection", "schema.getCollection"]);
 		expect(await t.ctx.content.getPublicUrl("posts", "2")).toBeNull();
 		t.ctx.log.warn("careful", { a: 1 });
 		expect(t.logs).toEqual([{ level: "warn", message: "careful", data: { a: 1 } }]);
