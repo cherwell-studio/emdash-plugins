@@ -1,0 +1,20 @@
+# Plausible Analytics (EmDash plugin)
+
+> Plausible Analytics for EmDash: the tracking script served from your own domain, and visitor reports in the admin.
+
+`@cherwell/emdash-plausible` is a sandboxed plugin for EmDash CMS (Astro, Cloudflare Workers). Registry slug: `plausible`. MIT licence. Requires EmDash >=1.0.0.
+
+Install: Admin ▸ Plugins ▸ Browse in EmDash, or `npm install @cherwell/emdash-plausible` and add it to `emdash()` in astro.config. The site helpers are imported from `@cherwell/emdash-plausible/astro`.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/plausible/README.md): what it does, setup, site wiring, limits
+- [Reference](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/plausible/docs/reference.md): every setting, capability, storage collection, route, MCP tool and site helper signature, generated from the code
+- [Installation](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/plausible/docs/install.md): the shortest path to a working install
+- [FAQ](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/plausible/docs/faq.md): common questions and troubleshooting
+
+## Optional
+
+- [Changelog](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/plausible/CHANGELOG.md)
+- [Manifest](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/plausible/emdash-plugin.jsonc): the plugin's declared capabilities, storage and settings
+- [Source](https://github.com/cherwell-studio/emdash-plugins/blob/main/plugins/plausible/src)

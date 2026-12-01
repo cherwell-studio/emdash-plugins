@@ -1721,6 +1721,223 @@ export { NewsletterOptions, Preferences, newsletter };
 
 ---
 
+<!-- plugins/plausible/README.md -->
+
+# Plausible Analytics for EmDash
+
+
+**Plausible's tracking script served from your own domain, and visitor reports in the EmDash admin.**
+
+[Plausible](https://plausible.io) counts visitors without cookies. This plugin connects an EmDash site to it:
+
+- **The script on every public page.** The plugin adds Plausible's tag through EmDash's page hooks, so you don't edit a layout. Paths you list, such as a members area, aren't tracked.
+- **Served from your own domain.** A small site route passes Plausible's script and events through your site, at `/p/` by default. Blockers that drop third-party analytics hosts don't drop your visitors, and your Content Security Policy needs only `'self'`.
+- **What kind of page it was.** Each pageview carries the page type and collection as custom properties, so Plausible can break visits down by walks, guides or articles.
+- **Reports in the admin.** An **Analytics** page shows visitors, visits, pageviews, bounce rate and visit duration for 7 days, 30 days or 12 months. It also has a chart, the top pages and the top sources. A dashboard widget shows the last 7 days.
+- **For AI agents.** An MCP tool, `plausible_report`, returns the same numbers.
+
+Reports come from Plausible's Stats API and are kept for 15 minutes, so opening the admin doesn't ask Plausible each time.
+
+## Documentation
+
+- [Overview](docs/overview.md): what it does and who it is for
+- [Installation](docs/install.md): add the plugin, the proxy route and the settings
+- [FAQ](docs/faq.md): privacy, the two kinds of snippet, sandboxed installs, sites that send their own events
+- [Reference](docs/reference.md): generated list of settings, routes, MCP tools and storage
+- [llms.txt](llms.txt): a summary for AI agents
+
+## Install
+
+```sh
+npm install @cherwell/emdash-plausible
+```
+
+```ts
+// astro.config.mjs
+import plausible from "@cherwell/emdash-plausible";
+emdash({ plugins: [plausible] });
+```
+
+Install it in-process (`plugins: [...]`) if you want the plugin to add the tag. EmDash 1.6 doesn't add page fragments from sandboxed plugins. A sandboxed install still gives you reports, and your layout draws the tag with `plausibleTag` (see [the FAQ](docs/faq.md)).
+
+Then add the proxy route:
+
+```ts
+// src/pages/p/[...path].ts
+import { plausibleProxy } from "@cherwell/emdash-plausible/astro";
+
+export const prerender = false;
+export const { GET, HEAD, POST } = plausibleProxy();
+```
+
+It answers two requests only:
+
+- `GET /p/js/<file>.js`: Plausible's script, cached for six hours.
+- `POST /p/api/event`: the event, passed on to Plausible with the visitor's IP address and user agent. Plausible needs these to count unique visitors, and doesn't store either.
+
+`plausibleProxy` takes `host` for a self-hosted Plausible CE, and `scriptMaxAge` in seconds.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| Site domain | none | The site as Plausible knows it, such as `example.com`. Required. |
+| Tracking | Add Plausible's script | **Off** leaves the pages alone, for a site that sends its own events. Reports still work. |
+| Script file | `/js/script.js` | From your Plausible snippet: `/js/pa-<id>.js` for a site added since late 2025, or `/js/script.js`. |
+| Proxy path | `/p` | Where the proxy route is. Empty loads the script from plausible.io. |
+| Paths not tracked | `/_emdash` | Comma-separated path prefixes. |
+| Page type and collection | on | Sent as the `page_type` and `collection` custom properties. Add them under **Custom properties** in Plausible to see them in reports. |
+| Outbound links, file downloads | on | For `/js/script.js` only. The per-site script has these in Plausible's own site settings. |
+| Stats API key | none | Needed for reports. Create one in Plausible under **Account settings ▸ API keys**. |
+| Keep reports for | 15 minutes | How long a report is kept before Plausible is asked again. |
+| Dashboard link | none | Your Plausible dashboard or a shared link, linked from the reports. |
+
+<!-- plugins/plausible/docs/reference.md -->
+
+# Plausible Analytics: reference
+
+Exact facts about `@cherwell/emdash-plausible` 0.1.0 (registry slug `plausible`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/plausible/README.md).
+
+## Package
+
+| Import | What it is |
+| --- | --- |
+| `@cherwell/emdash-plausible` | The plugin descriptor: pass it to `sandboxed` (or `plugins`) in `emdash()` in astro.config. |
+| `@cherwell/emdash-plausible/sandbox` | The plugin's runtime bundle (what the sandbox loads). |
+| `@cherwell/emdash-plausible/astro` | Site helpers for your Astro pages and middleware (see [Site helpers](#site-helpers)). |
+
+Requires EmDash `>=1.0.0`. Licence: MIT.
+
+## Capabilities
+
+What the plugin asks permission for when you install it, and why.
+
+| Capability | Why |
+| --- | --- |
+| `hooks.page-fragments:register` |  |
+| `network:request` | reads reports from Plausible's Stats API (plausible.io only). |
+
+Allowed hosts: `plausible.io`.
+
+## Settings
+
+Set under **Admin ▸ Plugins ▸ Plausible Analytics ▸ Settings**. Keys are what the API and `ctx.kv` use.
+
+| Key | Type | Default | Label |
+| --- | --- | --- | --- |
+| `domain` | string |  | Site domain, as Plausible knows it (e.g. example.com) |
+| `tracking` | select (script, off) | `script` | Tracking |
+| `scriptPath` | string | `/js/script.js` | Script file, from your Plausible snippet (e.g. /js/pa-AbC123.js or /js/script.js) |
+| `proxyPath` | string | `/p` | Path your site proxies Plausible on (empty loads from plausible.io) |
+| `skipPaths` | string | `/_emdash` | Paths not tracked (comma-separated prefixes) |
+| `pageProps` | boolean | `true` | Send the page type and collection with each pageview |
+| `outbound` | boolean | `true` | Track outbound link clicks (legacy script.js only) |
+| `fileDownloads` | boolean | `true` | Track file downloads (legacy script.js only) |
+| `apiKey` | secret |  | Stats API key, for reports in the admin |
+| `cacheMinutes` | number (1–1440) | `15` | Keep reports for (minutes) before asking Plausible again |
+| `dashboardUrl` | url |  | Your Plausible dashboard or shared link, linked from the reports |
+
+## Storage
+
+Plugin-owned collections (EmDash plugin storage), with their indexes.
+
+_None._
+
+## Admin pages
+
+| Path | Label | Group |
+| --- | --- | --- |
+| `/reports` | Analytics | Analytics |
+
+Dashboard widgets: Visitors (`visitors`, third).
+
+## Hooks
+
+- `page:fragments`
+
+## Routes
+
+Served at `/_emdash/api/plugins/plausible/<route>`. Public routes need no EmDash session; the others need the permission shown.
+
+| Route | Methods | Access | Notes |
+| --- | --- | --- | --- |
+| `report` | POST | `content:edit_any` |  |
+| `admin` | POST | `content:edit_any` |  |
+
+## MCP tools
+
+Available to AI agents through EmDash's MCP server, with the same permissions as the route each calls.
+
+### `plausible_report`
+
+Read the site's Plausible statistics for the last 7 days, 30 days or 12 months: visitors, visits, pageviews, bounce rate, visit duration, visitors over time, top pages and top sources.
+
+Route `report`; needs `content:edit_any`.
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `range` | "7d" \| "30d" \| "12mo" | yes | default "30d" |
+| `fresh` | boolean | yes | default false |
+
+## Site helpers
+
+Type declarations of the site helpers, as published. Import them from the paths shown.
+
+### `@cherwell/emdash-plausible/astro`
+
+```ts
+//#region src/tag.d.ts
+/** The part of a page the tag needs. EmDash's PublicPageContext has all of it. */
+interface PageInfo {
+  path: string;
+  pageType?: string | null;
+  content?: {
+    collection: string;
+  } | null;
+}
+//#endregion
+//#region src/astro.d.ts
+interface RouteContext {
+  params: Record<string, string | undefined>;
+  request: Request;
+  clientAddress?: string;
+}
+interface PlausibleProxyOptions {
+  /** Plausible's address, for a self-hosted Plausible CE. Default https://plausible.io. */
+  host?: string;
+  /** Seconds browsers and the CDN may keep the script. Default 21600 (six hours). */
+  scriptMaxAge?: number;
+  /** For tests. */
+  fetch?: typeof fetch;
+}
+declare function plausibleProxy(opts?: PlausibleProxyOptions): {
+  GET: (ctx: RouteContext) => Promise<Response>;
+  HEAD: (ctx: RouteContext) => Promise<Response>;
+  POST: (ctx: RouteContext) => Promise<Response>;
+};
+interface PlausibleTagOptions {
+  /** The plugin's settings, or the same values from your own config. */
+  domain: string;
+  scriptPath?: string;
+  proxyPath?: string;
+  skipPaths?: string;
+  pageProps?: boolean;
+  outbound?: boolean;
+  fileDownloads?: boolean;
+  /** The Content Security Policy nonce, if the site uses one. */
+  nonce?: string;
+}
+/**
+ * The same tag the plugin adds, as HTML, for a layout's <head> when the plugin
+ * runs sandboxed: `<Fragment set:html={plausibleTag(opts, { path: Astro.url.pathname })} />`.
+ */
+declare function plausibleTag(opts: PlausibleTagOptions, page: PageInfo): string;
+//#endregion
+export { type PageInfo, PlausibleProxyOptions, PlausibleTagOptions, plausibleProxy, plausibleTag };
+```
+
+---
+
 <!-- plugins/shortlinks/README.md -->
 
 # Short Links for EmDash

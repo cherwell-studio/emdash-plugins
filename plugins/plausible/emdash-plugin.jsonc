@@ -1,0 +1,64 @@
+{
+	"$schema": "./node_modules/@emdash-cms/plugin-cli/schemas/emdash-plugin.schema.json",
+
+	"slug": "plausible",
+	"publisher": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+	"name": "Plausible Analytics",
+	"license": "MIT",
+	"author": { "name": "Cherwell Studio", "url": "https://cherwell.studio" },
+	"security": { "url": "https://github.com/cherwell-studio/emdash-plugins/security/advisories/new" },
+	"description": "Plausible Analytics for EmDash: the tracking script served from your own domain, and visitor reports in the admin.",
+	"keywords": ["analytics", "plausible", "privacy", "statistics", "reports"],
+	"repo": "https://github.com/cherwell-studio/emdash-plugins",
+
+	// The registry listing: long-form pages (each at most 2,000 characters) and images.
+	"sections": {
+		"description": { "file": "docs/overview.md" },
+		"installation": { "file": "docs/install.md" },
+		"faq": { "file": "docs/faq.md" },
+		"changelog": { "file": "CHANGELOG.md" },
+		"security": { "file": "docs/security.md" }
+	},
+	"release": {
+		"requires": { "env:emdash": ">=1.0.0" },
+		"artifacts": {
+			"icon": { "file": "assets/icon.png" },
+			"banner": { "file": "assets/banner.png" }
+		}
+	},
+
+	// Why each capability:
+	// - hooks.page-fragments:register adds Plausible's script tag to public pages. EmDash 1.6 runs page
+	//   fragments for in-process plugins only, so a sandboxed install needs the site helper's tag instead.
+	// - network:request reads reports from Plausible's Stats API (plausible.io only).
+	"capabilities": ["hooks.page-fragments:register", "network:request"],
+	"allowedHosts": ["plausible.io"],
+
+	"storage": {},
+
+	"admin": {
+		"pages": [{ "path": "/reports", "label": "Analytics", "icon": "chart-line", "group": "Analytics" }],
+		"widgets": [{ "id": "visitors", "title": "Visitors", "size": "third" }],
+		"settingsSchema": {
+			"domain": { "type": "string", "label": "Site domain, as Plausible knows it (e.g. example.com)" },
+			"tracking": {
+				"type": "select",
+				"label": "Tracking",
+				"default": "script",
+				"options": [
+					{ "value": "script", "label": "Add Plausible's script to every public page" },
+					{ "value": "off", "label": "Off: the site sends its own events (reports only)" }
+				]
+			},
+			"scriptPath": { "type": "string", "label": "Script file, from your Plausible snippet (e.g. /js/pa-AbC123.js or /js/script.js)", "default": "/js/script.js" },
+			"proxyPath": { "type": "string", "label": "Path your site proxies Plausible on (empty loads from plausible.io)", "default": "/p" },
+			"skipPaths": { "type": "string", "label": "Paths not tracked (comma-separated prefixes)", "default": "/_emdash" },
+			"pageProps": { "type": "boolean", "label": "Send the page type and collection with each pageview", "default": true },
+			"outbound": { "type": "boolean", "label": "Track outbound link clicks (legacy script.js only)", "default": true },
+			"fileDownloads": { "type": "boolean", "label": "Track file downloads (legacy script.js only)", "default": true },
+			"apiKey": { "type": "secret", "label": "Stats API key, for reports in the admin" },
+			"cacheMinutes": { "type": "number", "label": "Keep reports for (minutes) before asking Plausible again", "default": 15, "min": 1, "max": 1440 },
+			"dashboardUrl": { "type": "url", "label": "Your Plausible dashboard or shared link, linked from the reports" }
+		}
+	}
+}
