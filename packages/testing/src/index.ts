@@ -234,7 +234,8 @@ export class MemoryCollection<T = Json> {
 		const sorted = [...this.rows].filter(([, r]) => matches(r.data, where));
 		const desc = orderBy[0]?.[1] === "desc";
 		const order = (a: [string, Row], b: [string, Row]) => {
-			if (!orderBy.length) return a[1].created - b[1].created || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+			// Ids are unique, so two rows never tie on id.
+			if (!orderBy.length) return a[1].created - b[1].created || (a[0] < b[0] ? -1 : 1);
 			for (const [f, dir] of orderBy) {
 				const x = fieldOf(a[1].data, f);
 				const y = fieldOf(b[1].data, f);
@@ -246,7 +247,7 @@ export class MemoryCollection<T = Json> {
 					if (c) return c * sign;
 				}
 			}
-			return (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) * (desc ? -1 : 1);
+			return (a[0] < b[0] ? -1 : 1) * (desc ? -1 : 1);
 		};
 		sorted.sort(order);
 		let start = 0;

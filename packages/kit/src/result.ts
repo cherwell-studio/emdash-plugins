@@ -47,7 +47,7 @@ export async function safe<T>(log: { error(msg: string, data?: unknown): void },
  */
 export function logFailure(log: { error(msg: string, data?: unknown): void }, where: string, err: unknown) {
 	const e = err instanceof Error ? err : new Error(String(err));
-	const message = String(e.message ?? "")
+	const message = String(e.message)
 		// Query strings and fragments carry tokens and keys; bearer tokens are credentials.
 		.replace(/(\bhttps?:\/\/[^\s?#]*)[?#]\S*/gi, "$1?<redacted>")
 		.replace(/\b(bearer|basic)\s+\S+/gi, "$1 <redacted>")

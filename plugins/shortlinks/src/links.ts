@@ -237,7 +237,7 @@ export async function createLink(ctx: PluginContext, s: Settings, input: LinkInp
 export const UpdateInput = LinkInput.partial().extend({ status: z.enum(["active", "disabled"]).optional() }).omit({ code: true, scope: true });
 
 /** Change fields; counters are never written, so clicks in flight aren't lost. */
-export async function updateLink(ctx: PluginContext, s: Settings, id: string, input: z.infer<typeof UpdateInput>, actor: string | null) {
+export async function updateLink(ctx: PluginContext, s: Settings, id: string, input: z.infer<typeof UpdateInput>, actor: string) {
 	const { links } = stores(ctx);
 	const current = await links.get(id);
 	if (!current) throw new Refusal("NOT_FOUND");
@@ -260,12 +260,12 @@ export async function updateLink(ctx: PluginContext, s: Settings, id: string, in
 	if (!res.applied) throw new Refusal("NOT_FOUND");
 	const before = Object.fromEntries(Object.keys(set).filter((k) => k !== "updatedAt").map((k) => [k, current[k as keyof ShortLink]]));
 	const after = Object.fromEntries(Object.entries(set).filter(([k]) => k !== "updatedAt"));
-	await audit(ctx, actor ?? "api", "shortlink.update", id, before, after);
+	await audit(ctx, actor, "shortlink.update", id, before, after);
 	await emit(ctx, "shortlink.updated", publicView({ ...current, ...set }, s));
 	return { ...current, ...set };
 }
 
-export async function deleteLink(ctx: PluginContext, s: Settings, id: string, actor: string | null) {
+export async function deleteLink(ctx: PluginContext, s: Settings, id: string, actor: string) {
 	const { links, stats } = stores(ctx);
 	const current = await links.get(id);
 	if (!current) throw new Refusal("NOT_FOUND");
@@ -276,7 +276,7 @@ export async function deleteLink(ctx: PluginContext, s: Settings, id: string, ac
 		if (months.items.length) await stats.deleteMany(months.items.map((m) => m.id));
 		if (!months.hasMore) break;
 	}
-	await audit(ctx, actor ?? "api", "shortlink.delete", id, { code: current.code, target: current.target }, null);
+	await audit(ctx, actor, "shortlink.delete", id, { code: current.code, target: current.target }, null);
 	await emit(ctx, "shortlink.deleted", publicView(current, s));
 }
 

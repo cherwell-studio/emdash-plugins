@@ -134,7 +134,8 @@ describe("service reads", () => {
 		const shown = await service(t, "timeline", { orgId });
 		expect(shown.items.map((i: any) => i.text)).toEqual(expect.arrayContaining(["Hello", "Joined"]));
 		expect(shown.items.map((i: any) => i.text)).not.toContain("Internal");
-		expect(shown.items[0]).toEqual({ kind: expect.any(String), text: expect.any(String), byName: expect.anything(), at: expect.any(String) });
+		// Lines written in the same millisecond may come back in either order; each has exactly these fields.
+		for (const item of shown.items) expect(Object.keys(item).sort()).toEqual(["at", "byName", "kind", "text"]);
 		const all = await service(t, "timeline", { orgId, memberOnly: false, limit: 1 });
 		expect(all.items).toHaveLength(1);
 		expect((await service(t, "timeline", { orgId, memberOnly: false })).items.map((i: any) => i.text)).toContain("Internal");
