@@ -37,8 +37,8 @@
 	"storage": {},
 
 	"admin": {
-		"pages": [{ "path": "/reports", "label": "Analytics", "icon": "chart-line", "group": "Analytics" }],
-		"widgets": [{ "id": "visitors", "title": "Visitors", "size": "third" }],
+		"pages": [{ "path": "/reports", "label": "Plausible Analytics", "icon": "chart-line", "group": "Plausible" }],
+		"widgets": [{ "id": "visitors", "title": "Plausible visitors", "size": "third" }],
 		"settingsSchema": {
 			"domain": { "type": "string", "label": "Site domain, as Plausible knows it (e.g. example.com)" },
 			"tracking": {

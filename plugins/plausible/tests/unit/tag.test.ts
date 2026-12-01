@@ -108,3 +108,11 @@ describe("the tag", () => {
 		expect(fragments(config(), { path: "" })).toHaveLength(1);
 	});
 });
+
+describe("skipped paths", () => {
+	it("skips a path written with a trailing slash, and everything under it", () => {
+		const c = config({ skipPaths: "/members/" });
+		expect(fragments(c, { path: "/members/area" })).toEqual([]);
+		expect(fragments(c, { path: "/membership" })).toHaveLength(1);
+	});
+});

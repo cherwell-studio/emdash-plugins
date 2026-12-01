@@ -46,16 +46,22 @@ const PLUGINS = {
 		// QR finder squares and a short arrow.
 		glyph: `<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><path d="M14 20l6-6"/><path d="M15.5 14H20v4.5"/>`,
 	},
+	memberships: {
+		colour: "#15803D",
+		deep: "#14532D",
+		// A membership card with a renewal arrow.
+		glyph: `<rect x="2.5" y="5" width="15" height="11" rx="2"/><path d="M6 9.5h5"/><path d="M6 12.5h3"/><path d="M21.5 14a5 5 0 0 1-8.6 3.5"/><path d="M21.5 18.5V14H17"/>`,
+	},
 	plausible: {
-		colour: "#0369A1",
-		deep: "#0C4A6E",
-		// A rising line over three bars.
-		glyph: `<path d="M4 20h16"/><path d="M6 16v-3"/><path d="M11 16v-5"/><path d="M16 16v-7"/><path d="M4 9l5-4 4 3 7-5"/>`,
+		// Plausible's indigo, and a P with a rising line through its bowl: Plausible, and analytics.
+		colour: "#5850EC",
+		deep: "#3730A3",
+		glyph: `<path d="M7 21V3h6a5 5 0 0 1 0 10H7"/><path d="M10 10l2.5-2.5 2 2 3-3"/>`,
 	},
 };
 
 /** Labels under the social preview tiles, where the full names would collide. */
-const SHORT = { affiliates: "Affiliates", crm: "CRM", newsletter: "Newsletter", shortlinks: "Short Links", plausible: "Analytics" };
+const SHORT = { affiliates: "Affiliates", crm: "CRM", memberships: "Memberships", newsletter: "Newsletter", shortlinks: "Short Links", plausible: "Plausible" };
 
 const FONT = "'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif";
 const escXml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

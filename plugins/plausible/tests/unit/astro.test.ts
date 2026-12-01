@@ -118,3 +118,26 @@ describe("plausibleTag", () => {
 		expect(plausibleTag({ domain: "example.com", scriptPath: undefined }, { path: "/", pageType: "walk" })).toContain('event-page_type="walk"');
 	});
 });
+
+describe("plausibleProxy: defaults", () => {
+	it("uses the global fetch when none is given", async () => {
+		const go = upstream(() => new Response("x"));
+		vi.stubGlobal("fetch", go);
+		try {
+			const res = await plausibleProxy().GET(context("js/script.js"));
+			expect(res.status).toBe(200);
+			expect(go).toHaveBeenCalledOnce();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("sends an event without a content type as JSON", async () => {
+		const go = upstream(() => new Response("ok", { status: 202 }));
+		const request = new Request("https://example.com/p/api/event", { method: "POST", body: new TextEncoder().encode('{"n":"pageview"}') });
+		expect(request.headers.get("content-type")).toBeNull();
+		const res = await plausibleProxy({ fetch: go as never }).POST({ params: { path: "api/event" }, request } as never);
+		expect(res.status).toBe(202);
+		expect((go.mock.calls[0]![1]?.headers as Record<string, string>)["content-type"]).toBe("application/json");
+	});
+});

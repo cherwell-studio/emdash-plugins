@@ -52,9 +52,9 @@ _None._
 
 | Path | Label | Group |
 | --- | --- | --- |
-| `/reports` | Analytics | Analytics |
+| `/reports` | Plausible Analytics | Plausible |
 
-Dashboard widgets: Visitors (`visitors`, third).
+Dashboard widgets: Plausible visitors (`visitors`, third).
 
 ## Hooks
 

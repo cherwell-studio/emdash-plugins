@@ -98,7 +98,9 @@ export async function widget(ctx: PluginContext, t: T, s: Settings): Promise<Vie
 
 /** Block Kit interactions for the reports page and the dashboard widget. */
 export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Interaction): Promise<View> {
-	const range = async (): Promise<Range> => {
+	/** The range asked for, else the one saved, else 30 days. */
+	const range = async (asked?: unknown): Promise<Range> => {
+		if (isRange(asked)) return asked;
 		const saved = await ctx.kv.get<string>(RANGE_KEY);
 		return isRange(saved) ? saved : "30d";
 	};
@@ -108,7 +110,7 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 			return await reportView(ctx, t, s, await range());
 		}
 		if (i.type === "block_action" && (i.action_id === "range" || i.action_id === "refresh")) {
-			const chosen = isRange(i.value) ? i.value : await range();
+			const chosen = await range(i.value);
 			if (i.action_id === "range") await ctx.kv.set(RANGE_KEY, chosen);
 			return await reportView(ctx, t, s, chosen, i.action_id === "refresh");
 		}

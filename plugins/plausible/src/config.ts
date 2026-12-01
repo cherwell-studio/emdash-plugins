@@ -4,8 +4,8 @@
  */
 
 /** "a, b ,c" → ["a","b","c"] */
-const list = (s: unknown): string[] =>
-	String(s ?? "")
+const list = (s: string): string[] =>
+	String(s)
 		.split(",")
 		.map((x) => x.trim())
 		.filter(Boolean);
@@ -53,7 +53,7 @@ export function cleanDomain(raw: unknown): string {
 }
 
 export function tagConfig(s: Settings): TagConfig {
-	const proxy = String(s.proxyPath ?? "")
+	const proxy = String(s.proxyPath)
 		.trim()
 		.replace(/\/+$/, "");
 	return {
