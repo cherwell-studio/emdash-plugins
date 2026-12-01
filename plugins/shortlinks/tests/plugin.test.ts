@@ -47,6 +47,7 @@ describe("creating links", () => {
 
 	it("refuses bad targets with field-level codes", async () => {
 		const h = await setup();
+		await h.fixtures.collection({ slug: "posts", label: "Posts" });
 		expect(await api(h, "links/create", { target: "javascript:alert(1)" })).toEqual({ ok: false, error: "TARGET_INVALID" });
 		expect(await api(h, "links/create", { target: "posts:nope" })).toEqual({ ok: false, error: "ENTRY_NOT_FOUND" });
 		expect(await api(h, "links/create", { target: "https://ok.example", code: "Bad Code!" })).toEqual({ ok: false, error: "CODE_INVALID" });
@@ -100,6 +101,23 @@ describe("resolving", () => {
 		await api(h, "links/update", { code: "spring", changes: { status: "disabled" } });
 		expect(await visit(h, "spring")).toMatchObject({ status: "inactive", url: "/" });
 		expect((await api(h, "links/get", { code: "spring" })).link).toMatchObject({ status: "disabled", clicks: 2 });
+	});
+
+	it("keeps one repeat-click row per address in the rate_limits collection and sweeps it from cron", async () => {
+		const h = await setup();
+		await api(h, "links/create", { target: "https://example.org/a", code: "busy" });
+		for (let i = 0; i < 3; i++) await visit(h, "busy");
+		expect(await h.inspect.storage.list("rate_limits")).toHaveLength(1);
+		expect((await h.inspect.kv.list()).filter((e) => e.id.startsWith("kit:rl:"))).toEqual([]);
+		await h.transport.invokeHook("cron", { name: "minute", scheduledAt: new Date().toISOString() });
+		expect((await api(h, "links/get", { code: "busy" })).link.clicks).toBe(1);
+	});
+
+	it("tells the site which redirect status to use", async () => {
+		const h = await setup();
+		await h.fixtures.plugin.setting("redirectStatus", "301");
+		await api(h, "links/create", { target: "https://example.org/a", code: "perm" });
+		expect(await visit(h, "perm")).toMatchObject({ status: "active", redirect: 301 });
 	});
 
 	it("sends expired links to the fallback", async () => {

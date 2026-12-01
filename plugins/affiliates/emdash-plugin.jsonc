@@ -42,7 +42,8 @@
 		"imports": { "indexes": ["at"] },
 		"audit": { "indexes": ["at", "target", "actor", ["target", "at"]] },
 		"webhooks": { "indexes": ["createdAt"] },
-		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] }
+		"deliveries": { "indexes": ["status", "createdAt", ["status", "nextAt"]] },
+		"rate_limits": { "indexes": ["expiresAt"] }
 	},
 
 	"admin": {
@@ -65,13 +66,16 @@
 			"postbackSecret": { "type": "secret", "label": "Postback token (networks send it as ?token= or the X-Postback-Token header)" },
 			"webhookSecret": { "type": "secret", "label": "Webhook signing secret" },
 			"clickDays": { "type": "number", "label": "Keep click records for (days; long enough for stays booked a year ahead)", "default": 400, "min": 30, "max": 800 },
-			"healthChecks": { "type": "boolean", "label": "Check managed links' destinations weekly", "default": true },
+			"healthChecks": { "type": "boolean", "label": "Check managed links' destinations (every healthDays days)", "default": true },
 			"syncDays": { "type": "number", "label": "Reporting APIs: days of transactions to read each sync", "default": 30, "min": 1, "max": 90 },
 			"awinApiToken": { "type": "secret", "label": "Awin API token (to sync transactions daily)" },
 			"impactAuthToken": { "type": "secret", "label": "Impact auth token (to sync actions daily)" },
 			"tiqetsApiToken": { "type": "secret", "label": "Tiqets API token (to sync orders and refunds daily)" },
 			"callBudget": { "type": "number", "label": "Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process)", "default": 28, "min": 10, "max": 10000 },
-			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 365, "min": 30, "max": 3650 }
+			"auditDays": { "type": "number", "label": "Keep the audit trail for (days)", "default": 365, "min": 30, "max": 3650 },
+			"dateOrder": { "type": "select", "label": "Dates written with slashes in CSV exports and postbacks", "options": [{ "value": "mdy", "label": "Month first (02/11/2026 is 11 February; US exports)" }, { "value": "dmy", "label": "Day first (02/11/2026 is 2 November; UK and EU exports)" }], "default": "mdy" },
+			"healthDays": { "type": "number", "label": "Check each managed link's destination every (days)", "default": 7, "min": 1, "max": 90 },
+			"deliveryDays": { "type": "number", "label": "Keep delivered and failed webhook records for (days)", "default": 30, "min": 1, "max": 365 }
 		}
 	}
 }

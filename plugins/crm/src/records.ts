@@ -2,7 +2,7 @@ import type { PluginContext } from "emdash/plugin";
 import { z } from "zod";
 
 import { Refusal, audit, diff, emit, id, validateFields } from "@cherwell/emdash-kit";
-import { type Activity, type Link, type Organisation, type Person, type Settings, type Task, nameKey, orgFieldDefs, personFieldDefs, stores, today } from "./model";
+import { type Activity, type Link, type Organisation, type Person, type Settings, type Task, isDay, nameKey, orgFieldDefs, personFieldDefs, stores, today } from "./model";
 
 // ── Input shapes ───────────────────────────────────────────────────────────
 
@@ -50,11 +50,17 @@ export type PersonInput = z.infer<typeof PersonInput>;
 
 const blank = (v: string | undefined | null) => (v === undefined ? undefined : v === "" ? null : v);
 
+/**
+ * Errors that stop a save. Records made on someone's behalf (an approved claim, a member's invitation)
+ * can't supply required custom fields, so for those only invalid values count; staff fill the rest in later.
+ */
+const blocking = (errors: Record<string, string>, automatic: boolean) => Object.values(errors).some((e) => !automatic || e !== "required");
+
 // ── Organisations ──────────────────────────────────────────────────────────
 
-export async function createOrganisation(ctx: PluginContext, s: Settings, input: OrgInput, actor: string): Promise<{ id: string; org: Organisation }> {
+export async function createOrganisation(ctx: PluginContext, s: Settings, input: OrgInput, actor: string, automatic = false): Promise<{ id: string; org: Organisation }> {
 	const { values: custom, errors } = validateFields(orgFieldDefs(s), input.custom ?? {});
-	if (Object.keys(errors).length) throw new Refusal("INVALID_INPUT");
+	if (blocking(errors, automatic)) throw new Refusal("INVALID_INPUT");
 	const now = new Date().toISOString();
 	const org: Organisation = {
 		name: input.name,
@@ -141,11 +147,11 @@ export async function personByEmail(ctx: PluginContext, address: string) {
  * Find a person by email, or add them. An existing person is never changed
  * here: details belong to the person, not to whichever organisation adds them.
  */
-export async function ensurePerson(ctx: PluginContext, s: Settings, input: PersonInput, actor: string): Promise<{ id: string; person: Person; created: boolean }> {
+export async function ensurePerson(ctx: PluginContext, s: Settings, input: PersonInput, actor: string, automatic = false): Promise<{ id: string; person: Person; created: boolean }> {
 	const existing = await personByEmail(ctx, input.email);
 	if (existing) return { id: existing.id, person: existing.data, created: false };
 	const { values: custom, errors } = validateFields(personFieldDefs(s), input.custom ?? {});
-	if (Object.keys(errors).length) throw new Refusal("INVALID_INPUT");
+	if (blocking(errors, automatic)) throw new Refusal("INVALID_INPUT");
 	const now = new Date().toISOString();
 	const person: Person = {
 		name: input.name || input.email,
@@ -239,7 +245,7 @@ export const TaskInput = z.object({
 	orgId: z.string().max(40).nullable().optional(),
 	personId: z.string().max(40).nullable().optional(),
 	assignee: z.string().max(80).nullable().optional(),
-	dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+	dueOn: z.string().refine(isDay, "date"),
 });
 
 export async function addTask(ctx: PluginContext, input: z.infer<typeof TaskInput>, actor: string) {

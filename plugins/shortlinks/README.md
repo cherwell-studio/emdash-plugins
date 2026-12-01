@@ -65,7 +65,7 @@ export const { GET, HEAD } = shortlinkRoute({
 });
 ```
 
-`shortlinkRoute` also takes `fallback` (where to go if the plugin can't be reached, default `/`) and `pluginId` (default `shortlinks`). Every answer is a `302` with `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow` and an `X-Shortlink` header of `active`, `inactive` or `missing`.
+`shortlinkRoute` also takes `fallback` (where to go if the plugin can't be reached, default `/`) and `pluginId` (default `shortlinks`). Live links answer with the **Redirect status** setting (`302` unless you change it); missing, disabled and expired ones always get a `302`. Every answer has `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow` and an `X-Shortlink` header of `active`, `inactive` or `missing`. It only ever redirects to an `http(s)` address or a path on your own site, and trims over-long query strings and headers rather than failing the redirect.
 
 ## Settings
 
@@ -82,6 +82,19 @@ export const { GET, HEAD } = shortlinkRoute({
 | Keep audit trail | 365 days | |
 | Host calls per background run | 28 | The call budget for cron runs (imports, webhook deliveries). 28 suits a Cloudflare sandbox; raise it when running in-process. |
 | Custom fields | none | JSON field definitions. See below. |
+| Length of random codes (`codeLength`) | 7 | 4 to 32. Shorter codes are easier to type but easier to guess. |
+| Characters random codes use (`codeAlphabet`) | `abcdefghjkmnpqrstuvwxyz23456789` | Lowercase letters and digits only, at least 10 different ones; anything else is ignored. The default leaves out lookalikes. |
+| Reserved codes (`reservedCodes`) | none | Comma-separated codes nobody can create, for example `admin,login` when links are served at the root of a domain. |
+| Redirect status (`redirectStatus`) | `302` | `301`, `302`, `307` or `308` for live links. A permanent redirect (`301`/`308`) tells search engines the short link is the destination's address; responses still carry `no-store`, so browsers ask each time and clicks keep counting. |
+| Repeat window (`repeatSeconds`) | 60 | A person's repeat click on the same link from the same address within this many seconds isn't counted. `0` counts every click. |
+| Record countries (`recordCountries`) | on | Turn off to keep no country codes. |
+| Record referring sites (`recordReferrers`) | on | Turn off to keep no referrer hostnames. |
+| Time zone (`timeZone`) | `UTC` | An IANA zone such as `Europe/London`. Daily statistics follow its calendar days, and a link set to expire on a date works until the end of that day there. Unknown zones fall back to UTC. Changing it doesn't move clicks already recorded. |
+| QR error correction (`qrLevel`) | `M` | `L`, `M`, `Q` or `H`. Use `H` if you'll print a logo over the code. |
+| QR pixels per module (`qrScale`) | 8 | 1 to 40. Raise it for large print. |
+| QR quiet zone (`qrMargin`) | 4 | Light modules around the code, 0 to 16. Four is the standard; use less only if your design adds its own margin. |
+
+Out-of-range values fall back to the nearest allowed value (or the default, for text), so a typo can't break redirects.
 
 ### Custom fields
 
@@ -122,6 +135,7 @@ Error codes:
 - `ENTRY_NOT_FOUND`
 - `CODE_INVALID`
 - `CODE_TAKEN`
+- `CODE_RESERVED`
 - `CODE_EXHAUSTED`
 - `NOT_FOUND`
 - `FORBIDDEN`
@@ -136,7 +150,7 @@ Turn them on in **Admin ▸ Plugins ▸ Short Links ▸ MCP**.
 
 ## Webhooks
 
-Add endpoints on the **Webhooks** page. The events are `shortlink.created`, `shortlink.updated` and `shortlink.deleted`. Use `shortlink.*` or `*` to subscribe to several.
+Add endpoints on the **Webhooks** page (administrators only; editors can see the page and its delivery log). The events are `shortlink.created`, `shortlink.updated` and `shortlink.deleted`. Use `shortlink.*` or `*` to subscribe to several.
 
 Each delivery is a JSON `POST`:
 
@@ -157,13 +171,13 @@ Each delivery is a JSON `POST`:
 
 ## Limits
 
-- **Work runs in batches.** In a sandbox each request may make about 30 calls to EmDash, so each request and background run stops at a budget (28 calls by default). Imports run in the background, a few rows a minute, and you can push them along from the **Import and export** page. Exports stop at 2,000 links per download.
-- **Approximate counting.** Counts are approximate under very heavy, simultaneous traffic to a single link: a repeat within a minute from the same address isn't counted. Totals are exact otherwise.
+- **Work runs in batches.** In a sandbox each request may make about 30 calls to EmDash, so each request and background run stops at a budget (28 calls by default). Imports run in the background, a few rows a minute, and you can push them along from the **Import and export** page. Exports stop at 2,000 links per download (100 more for each call **Host calls per background run** allows above 28, for in-process installs).
+- **Approximate counting.** Counts are approximate under very heavy, simultaneous traffic to a single link. A repeat from the same address within the repeat window (a minute by default) isn't counted. Totals are exact otherwise.
 - **No visitor data.** Countries come from Cloudflare's own header; referrers are recorded as hostnames only.
 
 ## Privacy
 
-The plugin stores no personal data about visitors: no IP addresses, cookies or full referrer URLs. To drop repeat clicks, a truncated SHA-256 hash of the IP address becomes part of a one-minute rate-limit key in plugin KV. The daily cron deletes stale keys. Links record the EmDash user id of whoever made them, never their email.
+The plugin stores no personal data about visitors: no IP addresses, cookies or full referrer URLs. To drop repeat clicks, a truncated SHA-256 hash of the IP address becomes part of a rate-limit row in the plugin's `rate_limits` storage, one row per link and address, reused each window. The minute cron deletes expired rows, and the daily cron clears keys earlier versions kept in plugin KV. Set **Repeat window** to `0` to keep none, and turn off **Record countries** or **Record referring sites** to keep less. Links record the EmDash user id of whoever made them, never their email.
 
 ## Upgrading
 

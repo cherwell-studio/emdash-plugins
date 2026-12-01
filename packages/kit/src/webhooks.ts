@@ -2,7 +2,7 @@ import type { StorageCollection } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 
 import { budgetOf } from "./budget";
-import { hmacSha256, id } from "./crypto";
+import { hmacSha256, id, safeEqual } from "./crypto";
 
 /**
  * Outbound webhooks. Endpoints live in the plugin's `webhooks` collection;
@@ -41,7 +41,22 @@ export interface Delivery {
 	createdAt: string;
 }
 
-const BACKOFF_MINUTES = [1, 5, 30, 120, 360, 720, 1440];
+/** Minutes to wait after each failed attempt; a delivery fails for good after one more attempt than this has entries. */
+export const BACKOFF_MINUTES: readonly number[] = [1, 5, 30, 120, 360, 720, 1440];
+
+/** Optional knobs for `deliverDue`; every default is the behaviour described above. */
+export interface DeliverOptions {
+	/** Minutes to wait after the 1st, 2nd… failure. Attempts past the end reuse the last entry. */
+	backoffMinutes?: readonly number[];
+	/** Attempts before a delivery is marked failed. Default: `backoffMinutes.length + 1` (8). */
+	maxAttempts?: number;
+	/** Most deliveries per run (still capped by the call budget). Default 10. */
+	batch?: number;
+	/** The setting holding the signing secret. Default "webhookSecret". */
+	secretSetting?: string;
+	/** Header names, for receivers that expect their own. */
+	headers?: { event?: string; id?: string; signature?: string; userAgent?: string };
+}
 const CACHE = "kit:wh:endpoints";
 
 const cols = (ctx: PluginContext) => {
@@ -98,29 +113,58 @@ export async function sign(secret: string, body: string, at = Math.floor(Date.no
 	return `t=${at},v1=${await hmacSha256(secret, `${at}.${body}`)}`;
 }
 
+/**
+ * Check an `X-Webhook-Signature` header (`t=<unix>,v1=<hex>`) for a body, in constant time, and refuse
+ * timestamps more than `toleranceSeconds` from now (a replayed request). For receivers and tests; the
+ * header may carry several `v1=` values while a secret is being rotated.
+ */
+export async function verifySignature(secret: string, body: string, header: string | null | undefined, toleranceSeconds = 300, now = Math.floor(Date.now() / 1000)): Promise<boolean> {
+	if (!secret || typeof header !== "string") return false;
+	let at = Number.NaN;
+	const given: string[] = [];
+	for (const part of header.split(",")) {
+		const [k, v] = part.trim().split("=", 2) as [string, string | undefined];
+		if (k === "t" && v && /^\d+$/.test(v)) at = Number(v);
+		else if (k === "v1" && v) given.push(v);
+	}
+	if (!Number.isSafeInteger(at) || !given.length || Math.abs(now - at) > toleranceSeconds) return false;
+	const expected = (await sign(secret, body, at)).split(",v1=")[1]!;
+	let match = false;
+	for (const g of given) match = safeEqual(expected, g) || match;
+	return match;
+}
+
+/** The id a receiver dedupes on: the emitted id, without the `_<n>` suffix one event's copies carry. */
+const deliveryIdOf = (rowId: string) => /^(whd_[0-9a-f]{20})(?:_\d+)?$/.exec(rowId)?.[1] ?? rowId.replace(/_\d+$/, "");
+
 /** Deliver what's due, as many as the call budget allows (two calls each). */
-export async function deliverDue(ctx: PluginContext): Promise<{ delivered: number; failed: number; retried: number }> {
+export async function deliverDue(ctx: PluginContext, options: DeliverOptions = {}): Promise<{ delivered: number; failed: number; retried: number }> {
 	const out = { delivered: 0, failed: 0, retried: 0 };
 	const { deliveries } = cols(ctx);
 	if (!deliveries || !ctx.http) return out;
-	const secret = (await ctx.settings.get<string>("webhookSecret")) ?? "";
+	const backoff = options.backoffMinutes?.length ? options.backoffMinutes : BACKOFF_MINUTES;
+	const maxAttempts = Math.max(1, Math.floor(options.maxAttempts ?? backoff.length + 1));
+	const h = { event: "X-Webhook-Event", id: "X-Webhook-Id", signature: "X-Webhook-Signature", userAgent: "EmDash-Webhooks/1", ...options.headers };
 	const budget = budgetOf(ctx);
-	const max = Math.max(0, Math.min(10, Math.floor((budget.remaining() - 2) / 2)));
+	const max = Math.max(0, Math.min(Math.floor(options.batch ?? 10), Math.floor((budget.remaining() - 2) / 2)));
 	if (!max) return out;
 	const due = await deliveries.query({ where: { status: "pending", nextAt: { lte: new Date().toISOString() } }, orderBy: { nextAt: "asc" }, limit: max });
+	// The secret is read only when there's something to send, so an idle run costs one call.
+	if (!due.items.length) return out;
+	const secret = (await ctx.settings.get<string>(options.secretSetting ?? "webhookSecret")) ?? "";
 	for (const d of due.items) {
 		if (!budget.fits(2)) break;
-		const deliveryId = d.id.replace(/_\d+$/, "");
+		const deliveryId = deliveryIdOf(d.id);
 		let status = 0;
 		try {
 			const res = await ctx.http.fetch(d.data.url, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
-					"User-Agent": "EmDash-Webhooks/1",
-					"X-Webhook-Event": d.data.event,
-					"X-Webhook-Id": deliveryId,
-					...(secret ? { "X-Webhook-Signature": await sign(secret, d.data.body) } : {}),
+					"User-Agent": h.userAgent,
+					[h.event]: d.data.event,
+					[h.id]: deliveryId,
+					...(secret ? { [h.signature]: await sign(secret, d.data.body) } : {}),
 				},
 				body: d.data.body,
 			});
@@ -128,15 +172,17 @@ export async function deliverDue(ctx: PluginContext): Promise<{ delivered: numbe
 		} catch {
 			status = 0;
 		}
-		const attempts = d.data.attempts + 1;
+		const attempts = (Number.isFinite(d.data.attempts) ? d.data.attempts : 0) + 1;
 		if (status >= 200 && status < 300) {
 			await deliveries.updateIf(d.id, { where: { status: "pending" }, set: { status: "delivered", attempts, lastStatus: status } });
 			out.delivered++;
-		} else if (attempts > BACKOFF_MINUTES.length) {
+		} else if (attempts >= maxAttempts) {
 			await deliveries.updateIf(d.id, { where: { status: "pending" }, set: { status: "failed", attempts, lastStatus: status } });
 			out.failed++;
 		} else {
-			const nextAt = new Date(Date.now() + BACKOFF_MINUTES[attempts - 1]! * 60_000).toISOString();
+			// Past the end of the schedule, keep the last interval rather than index off the end (NaN → RangeError).
+			const minutes = Math.max(0, Number(backoff[Math.min(attempts, backoff.length) - 1]) || 0);
+			const nextAt = new Date(Date.now() + minutes * 60_000).toISOString();
 			await deliveries.updateIf(d.id, { where: { status: "pending" }, set: { attempts, lastStatus: status, nextAt } });
 			out.retried++;
 		}
@@ -144,12 +190,12 @@ export async function deliverDue(ctx: PluginContext): Promise<{ delivered: numbe
 	return out;
 }
 
-/** Drop delivered and failed records older than `days`, a bounded batch at a time. */
-export async function pruneDeliveries(ctx: PluginContext, days = 30) {
+/** Drop delivered and failed records older than `days`, a bounded batch (`batch`, default 50) at a time. */
+export async function pruneDeliveries(ctx: PluginContext, days = 30, batch = 50) {
 	const { deliveries } = cols(ctx);
-	if (!deliveries) return 0;
+	if (!deliveries || !Number.isFinite(days) || days < 0) return 0;
 	const before = new Date(Date.now() - days * 86_400_000).toISOString();
-	const old = await deliveries.query({ where: { createdAt: { lt: before } }, limit: 50 });
+	const old = await deliveries.query({ where: { createdAt: { lt: before } }, limit: Math.max(1, Math.min(100, Math.floor(batch))) });
 	const ids = old.items.filter((d) => d.data.status !== "pending").map((d) => d.id);
 	return ids.length ? deliveries.deleteMany(ids) : 0;
 }

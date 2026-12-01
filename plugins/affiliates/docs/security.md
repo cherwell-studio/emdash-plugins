@@ -6,6 +6,6 @@ Report a vulnerability privately through [GitHub security advisories](https://gi
 - `content:read`: notes which entries link to a programme's merchants, for the Pages screen
 - `network:request:unrestricted`: delivers webhooks to addresses the site owner enters, checks managed links' destinations still answer, and reads the Awin, Impact and Tiqets reporting APIs when you add their tokens
 
-**What it stores.** Its own plugin-storage collections (`programmes`, `links`, `clicks`, `conversions`, `imports`, `audit`, `webhooks`, `deliveries`) and settings. Secrets are `secret` settings, encrypted by EmDash.
+**What it stores.** Its own plugin-storage collections (`programmes`, `links`, `clicks`, `conversions`, `imports`, `audit`, `webhooks`, `deliveries`, `rate_limits`) and settings. Secrets are `secret` settings, encrypted by EmDash.
 
 **Public routes.** `config`, `click`, `postback` answer without a session and validate their input. Everything else needs an EmDash login with the permission listed in the [reference](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/affiliates/docs/reference.md).

@@ -78,6 +78,8 @@ const plugin: SandboxedPlugin = {
 			const s = await settings(ctx);
 			setBudget(ctx, s.callBudget);
 			if (event.name === "minute") {
+				// Rate-limit buckets first: three calls at most, so busy imports never starve the sweep.
+				await sweepRateLimits(ctx, 0, 1);
 				await deliverDue(ctx);
 				await work(ctx, s);
 			}
@@ -86,7 +88,7 @@ const plugin: SandboxedPlugin = {
 				await migrate(ctx, MIGRATIONS);
 				await pruneClaims(ctx, s);
 				await pruneAudit(ctx, s.auditDays);
-				await pruneDeliveries(ctx, 30);
+				await pruneDeliveries(ctx, s.deliveryDays);
 				await sweepRateLimits(ctx, 10);
 			}
 		},
@@ -166,12 +168,14 @@ const plugin: SandboxedPlugin = {
 				const person = await personByEmail(ctx, p.data.email);
 				// The key alone mustn't let anyone make the plugin mail links to other sites.
 				const allowedHosts = new Set([new URL(ctx.site.url).host, ...list(s.memberHosts)]);
-				if (!person || !ctx.email || !allowedHosts.has(new URL(p.data.link).host)) return ok({});
+				const link = new URL(p.data.link);
+				// A web link on a known host only: "javascript://example.com/…" has the right host too.
+				if (!person || !ctx.email || !/^https?:$/.test(link.protocol) || !allowedHosts.has(link.host)) return ok({});
 				await ctx.email!.send({
 					to: person!.data.email,
 					...(s.replyTo ? { replyTo: s.replyTo } : {}),
 					subject: `Sign in to ${p.data.siteName || ctx.site.name}`,
-					text: `Hello ${person!.data.name},\n\nUse this link within 15 minutes to sign in:\n\n${p.data.link}\n\nIf you didn't ask to sign in, ignore this email.\n${s.senderName ? `\n${s.senderName}\n` : ""}`,
+					text: `Hello ${person!.data.name},\n\nUse this link within ${s.signInMinutes === 1 ? "1 minute" : `${s.signInMinutes} minutes`} to sign in:\n\n${p.data.link}\n\nIf you didn't ask to sign in, ignore this email.\n${s.senderName ? `\n${s.senderName}\n` : ""}`,
 				});
 				return ok({});
 			}),
@@ -181,7 +185,7 @@ const plugin: SandboxedPlugin = {
 		"claims/submit": {
 			public: true,
 			methods: ["POST"],
-			handler: route("claims/submit", async (r, ctx) => submitClaim(ctx, await settings(ctx), r.input, { ip: metaOf(r).ip }, "/claim/confirm")),
+			handler: route("claims/submit", async (r, ctx) => submitClaim(ctx, await settings(ctx), r.input, { ip: metaOf(r).ip })),
 		},
 		/** The site's confirm page posts the emailed token here. */
 		"claims/confirm": {
@@ -352,7 +356,7 @@ const plugin: SandboxedPlugin = {
 
 		admin: {
 			permission: "content:edit_any",
-			handler: route("admin", async (r, ctx) => handleAdmin(ctx, translator(strings, localeOf(r)), await settings(ctx), r.input as Interaction, actorOf(r), r.user?.name ?? null)),
+			handler: route("admin", async (r, ctx) => handleAdmin(ctx, translator(strings, localeOf(r)), await settings(ctx), r.input as Interaction, actorOf(r), r.user?.name ?? null, (r.user as { role?: number } | undefined)?.role ?? 0)),
 		},
 	},
 

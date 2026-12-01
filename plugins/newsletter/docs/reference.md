@@ -50,6 +50,13 @@ Set under **Admin ▸ Plugins ▸ Newsletter ▸ Settings**. Keys are what the A
 | `subscriberFields` | string |  | Custom fields on subscribers (JSON; see the README) |
 | `callBudget` | number (10–10000) | `28` | Host calls per background run (28 suits a Cloudflare sandbox; raise it when running in-process) |
 | `auditDays` | number (30–3650) | `365` | Keep the audit trail for (days) |
+| `confirmDays` | number (1–30) | `7` | Confirmation links work for (days; at most the unconfirmed-signup limit) |
+| `signupsPerIp` | number (1–1000) | `20` | Most signups per hour from one network address (raise for kiosks or shared Wi-Fi) |
+| `timeZone` | string | `UTC` | Time zone for send times typed without an offset (e.g. Europe/London) |
+| `confirmSubject` | string |  | Confirmation email subject ({sender} for your sender name; empty for the built-in wording) |
+| `confirmEmail` | string |  | Confirmation email text ({name}, {link}, {days}, {sender}; empty for the built-in wording) |
+| `unsubscribeText` | string | `Change what you get, or unsubscribe` | Link text in every campaign's footer |
+| `digestSubject` | string | `What's new` | Default subject for digests |
 
 ## Storage
 
@@ -64,6 +71,7 @@ Plugin-owned collections (EmDash plugin storage), with their indexes.
 | `audit` | `at`, `target`, `actor`, `target+at` |  |
 | `webhooks` | `createdAt` |  |
 | `deliveries` | `status`, `createdAt`, `status+nextAt` |  |
+| `rate_limits` | `expiresAt` |  |
 
 ## Admin pages
 
@@ -241,7 +249,10 @@ interface PageContext {
 interface NewsletterOptions {
   /** Plugin id, if installed under another one. */
   pluginId?: string;
-  /** Where the signup form goes afterwards (default: the plugin's "thanks" page setting is used by the form's `next` field, else this). */
+  /**
+   * Where the signup form goes afterwards, overriding the plugin's Thanks page setting (`thanksPath`).
+   * A form's own `next` field wins over both.
+   */
   thanks?: string;
 }
 interface Preferences {
@@ -268,7 +279,14 @@ declare function newsletter(ctx: PageContext, opts?: NewsletterOptions): {
     turnstileToken?: string;
     website?: string;
     custom?: Record<string, unknown>;
-  }): Promise<Result<Record<string, never>>>; /** POST handler for a plain HTML signup form (fields: email, name, topics[], website honeypot, cf-turnstile-response, next). */
+  }): Promise<Result<Record<string, never>>>;
+  /**
+   * POST handler for a plain HTML signup form (fields: email, name, topics[], website honeypot,
+   * cf-turnstile-response, next). Redirects (303) to the form's `next` field, else the `thanks` option,
+   * else the plugin's Thanks page setting, else /newsletter/thanks. When the signup was refused (a
+   * malformed address, a failed Turnstile check) the redirect carries `?error=<CODE>`, so the page
+   * can say so. Only paths on this site are followed.
+   */
   subscribeFromForm(): Promise<Response>; /** The confirm page's POST: reads s and t from the form (or the query). */
   confirmFromForm(): Promise<Result<{
     manage: string;

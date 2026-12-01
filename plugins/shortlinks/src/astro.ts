@@ -39,10 +39,13 @@ function human(req: Request): boolean {
 	return !!ua && !BOT.test(ua) && !purpose.includes("prefetch") && !purpose.includes("prerender");
 }
 
+/** A same-site path, never one a browser reads as another host ("//host" or "/\\host"). */
+const sitePath = (p: string) => p.startsWith("/") && !/^\/[/\\]/.test(p);
+
 /** Only redirect to http(s) URLs or same-site paths. */
 function safeLocation(url: unknown, fallback: string): string {
 	if (typeof url !== "string" || !url) return fallback;
-	if (url.startsWith("/") && !url.startsWith("//")) return url;
+	if (sitePath(url)) return url;
 	try {
 		const u = new URL(url);
 		return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : fallback;
@@ -50,6 +53,11 @@ function safeLocation(url: unknown, fallback: string): string {
 		return fallback;
 	}
 }
+
+const REDIRECTS = new Set([301, 302, 307, 308]);
+
+/** Long query strings are cut at a parameter boundary rather than refused. */
+const clipQuery = (q: string) => (q.length <= 2000 ? q : q.slice(0, q.lastIndexOf("&", 2000) + 1 || 2000));
 
 export function shortlinkRoute(opts: ShortlinkRouteOptions) {
 	const fallback = opts.fallback ?? "/";
@@ -59,6 +67,7 @@ export function shortlinkRoute(opts: ShortlinkRouteOptions) {
 		const call = ctx.locals.emdash?.handlePublicPluginApiRoute;
 		let location = fallback;
 		let status = "missing";
+		let redirect = 302;
 		if (opts.key && call && /^[a-z0-9][a-z0-9-]{2,31}$/.test(code)) {
 			const url = new URL(ctx.request.url);
 			url.pathname = `/_emdash/api/plugins/${pluginId}/resolve`;
@@ -67,33 +76,35 @@ export function shortlinkRoute(opts: ShortlinkRouteOptions) {
 			const body = {
 				code,
 				scope: opts.scope?.(ctx) ?? "",
-				query: ctx.url.search.slice(1),
+				query: clipQuery(ctx.url.search.slice(1)),
 				method: ctx.request.method,
 				visitor: {
-					userAgent: ctx.request.headers.get("user-agent"),
+					userAgent: ctx.request.headers.get("user-agent")?.slice(0, 500) ?? null,
 					ip: ctx.clientAddress ?? ctx.request.headers.get("cf-connecting-ip"),
-					referer: ctx.request.headers.get("referer"),
+					referer: ctx.request.headers.get("referer")?.slice(0, 2000) ?? null,
 					country: cf?.country ?? ctx.request.headers.get("cf-ipcountry"),
 					human: human(ctx.request),
 				},
 			};
 			try {
 				const res = await call(pluginId, "POST", "resolve", new Request(url, { method: "POST", headers: { "content-type": "application/json", "x-server-key": opts.key }, body: JSON.stringify(body) }));
-				const data = res?.data as { status?: string; url?: string; entry?: boolean } | undefined;
+				const data = res?.data as { status?: string; url?: string; entry?: boolean; redirect?: number } | undefined;
 				status = data?.status ?? "missing";
 				let target = safeLocation(data?.url, fallback);
 				// An entry's address comes from the core site URL; serve it on this host instead.
 				if (data?.entry && /^https?:/.test(target)) {
 					const t = new URL(target);
 					target = `${t.pathname}${t.search}${t.hash}`;
+					if (!sitePath(target)) target = fallback;
 				}
 				location = target;
+				if (status === "active" && REDIRECTS.has(Number(data?.redirect))) redirect = Number(data?.redirect);
 			} catch {
 				location = fallback;
 			}
 		}
 		return new Response(null, {
-			status: 302,
+			status: redirect,
 			headers: { Location: location, "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Shortlink": status },
 		});
 	};

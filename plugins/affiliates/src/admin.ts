@@ -1,6 +1,6 @@
 import type { PluginContext } from "emdash/plugin";
 
-import { type Block, type Interaction, type T, type View, Refusal, blocks as b, cursorOf, elements as e, kitInteraction, list, logFailure, money, when } from "@cherwell/emdash-kit";
+import { type Block, type Interaction, type T, type View, Refusal, blocks as b, cursorOf, elements as e, kitInteraction, list, logFailure, money, webhooksScreen, when } from "@cherwell/emdash-kit";
 import { ProgrammeInput, type SyncState, account, scheduleSync, allProgrammes, createLink, enqueueImport, pagesLinking, report, retireLink, saveProgramme, setAccount } from "./core";
 import { EVENTS, type Settings, isActive, stores } from "./model";
 import { CONNECTORS } from "./connectors";
@@ -276,10 +276,17 @@ async function pagesView(ctx: PluginContext, t: T, host?: string): Promise<View>
 	};
 }
 
-export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Interaction, actor: string): Promise<View> {
-	const kit = await kitInteraction(ctx, t, i, EVENTS);
-	if (kit) return kit;
+/** Actions that change where money goes or what reports say: administrators only, as `programmes/save` is. */
+const ADMIN_ONLY = /^(save_programme|account:|import$|kit:webhook_)/;
+
+export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Interaction, actor: string, isAdmin = false): Promise<View> {
 	const toast = (view: View, good: boolean, message: string): View => ({ ...view, toast: { type: good ? "success" : "error", message } });
+	if (i.type !== "page_load" && ADMIN_ONLY.test(i.action_id) && !isAdmin) {
+		const view = i.action_id.startsWith("kit:") ? await webhooksScreen(ctx, t, EVENTS) : i.action_id === "import" ? await conversionsView(ctx, t) : i.action_id.startsWith("account:") ? await networksView(ctx, t) : await programmesView(ctx, t, s);
+		return toast(view, false, t("error.FORBIDDEN"));
+	}
+	const kit = await kitInteraction(ctx, t, i, EVENTS, { role: isAdmin ? 50 : 0 });
+	if (kit) return kit;
 	let back: () => Promise<View> = () => reportView(ctx, t);
 	try {
 		if (i.type === "page_load") {
@@ -315,7 +322,7 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 		}
 		const v = (i.values ?? {}) as Record<string, unknown>;
 		const action = i.action_id;
-		if (action === "period") return reportView(ctx, t, Number(str(v.days)) || 30);
+		if (action === "period") return reportView(ctx, t, Math.min(400, Math.max(1, Math.floor(Number(str(v.days)) || 30))));
 		if (action === "edit_programme") return programmesView(ctx, t, s, str(v.id));
 		if (action === "save_programme" || action.startsWith("save_programme:")) {
 			const editing = action.includes(":") ? action.slice(action.indexOf(":") + 1) : null;

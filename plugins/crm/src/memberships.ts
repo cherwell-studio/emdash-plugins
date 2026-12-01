@@ -2,7 +2,7 @@ import type { PluginContext } from "emdash/plugin";
 import { z } from "zod";
 
 import { Refusal, audit, budgetOf, emit, id, list, money } from "@cherwell/emdash-kit";
-import { type Membership, type Settings, NEVER, addDays, addMonths, daysBetween, plansOf, scopesOf, stores, today } from "./model";
+import { type Membership, type Settings, NEVER, addDays, addMonths, daysBetween, isDay, plansOf, scopesOf, stores, today } from "./model";
 import { currentLinks, logActivity } from "./records";
 
 /**
@@ -17,10 +17,7 @@ export const TermInput = z.object({
 	memberId: z.string().min(1).max(40),
 	plan: z.string().trim().min(1).max(60),
 	scope: z.string().trim().max(60).optional().default(""),
-	startsOn: z
-		.string()
-		.regex(/^\d{4}-\d{2}-\d{2}$/)
-		.optional(),
+	startsOn: z.string().refine(isDay, "date").optional(),
 	amount: z.number().min(0).max(1_000_000).optional(),
 	invoiceRef: z.string().trim().max(80).optional(),
 	paid: z.boolean().optional(),
@@ -52,7 +49,7 @@ export async function recordTerm(ctx: PluginContext, s: Settings, input: TermInp
 	if (scopes.length && !input.scope) throw new Refusal("SCOPE_REQUIRED");
 	const member = input.memberType === "organisation" ? await orgs.get(input.memberId) : await people.get(input.memberId);
 	if (!member) throw new Refusal("NOT_FOUND");
-	const startsOn = input.startsOn ?? today();
+	const startsOn = input.startsOn ?? today(new Date(), s.timeZone);
 	const renewsOn = addMonths(startsOn, s.termMonths);
 	const term: Membership = {
 		memberType: input.memberType,
@@ -79,13 +76,14 @@ export async function recordTerm(ctx: PluginContext, s: Settings, input: TermInp
 }
 
 /** Activate a pending term and close earlier ones for the same member and scope. */
-export async function markPaid(ctx: PluginContext, s: Settings, termId: string, actor: string, paidOn = today()) {
+export async function markPaid(ctx: PluginContext, s: Settings, termId: string, actor: string, paidOn = today(new Date(), s.timeZone)) {
+	if (!isDay(paidOn)) throw new Refusal("INVALID_INPUT");
 	const { orgs, memberships } = stores(ctx);
 	const term = await memberships.get(termId);
 	if (!term) throw new Refusal("NOT_FOUND");
 	const res = await memberships.updateIf(termId, {
 		where: { status: "pending" },
-		set: { status: "active", paidOn, nextReminderOn: nextReminder(s, term.renewsOn, []) },
+		set: { status: "active", paidOn, nextReminderOn: nextReminder(s, term.renewsOn, [], today(new Date(), s.timeZone)) },
 	});
 	if (!res.applied) throw new Refusal("NOT_PENDING");
 	const others = await memberships.query({ where: { memberId: term.memberId }, limit: 50 });
@@ -124,7 +122,7 @@ const CALLS_PER_LAPSE = 5;
 /** One budgeted pass of reminders and lapses. Run from cron every hour; safe to run more often. */
 export async function runRenewals(ctx: PluginContext, s: Settings, now = new Date()) {
 	const { orgs, people, memberships } = stores(ctx);
-	const day = today(now);
+	const day = today(now, s.timeZone);
 	const budget = budgetOf(ctx);
 	let reminded = 0;
 	let lapsed = 0;
@@ -169,8 +167,8 @@ export async function runRenewals(ctx: PluginContext, s: Settings, now = new Dat
 			await ctx.email.send({
 				to: p.email,
 				...(s.replyTo ? { replyTo: s.replyTo } : {}),
-				subject: left > 0 ? `${memberName}: membership renews in ${left} days` : `${memberName}: membership renews today`,
-				text: `Hello ${p.name},\n\nYour ${m.data.plan} membership${m.data.scope ? ` (${m.data.scope})` : ""} renews on ${m.data.renewsOn}${amount}.\n\nReply to this email if anything has changed.\n${s.senderName ? `\n${s.senderName}\n` : ""}`,
+				subject: left > 0 ? `${memberName}: membership renews in ${left} days` : left === 0 ? `${memberName}: membership renews today` : `${memberName}: membership renewal is overdue`,
+				text: `Hello ${p.name},\n\nYour ${m.data.plan} membership${m.data.scope ? ` (${m.data.scope})` : ""} ${left >= 0 ? "renews" : "was due to renew"} on ${m.data.renewsOn}${amount}.\n\n${s.reminderNote.trim() ? `${s.reminderNote.trim()}\n\n` : ""}Reply to this email if anything has changed.\n${s.senderName ? `\n${s.senderName}\n` : ""}`,
 			});
 			reminded++;
 		}

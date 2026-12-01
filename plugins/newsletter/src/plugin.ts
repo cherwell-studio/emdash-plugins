@@ -65,7 +65,7 @@ const ManageInput = z.object({ s: z.string().max(60), k: z.string().max(64) });
 const IdInput = z.object({ id: z.string().max(80) });
 const ListInput = z.object({ status: z.enum(["draft", "scheduled", "sending", "paused", "sent", "cancelled"]).optional(), cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(100).optional() });
 const UpdateInput = IdInput.extend({ changes: CampaignInput.partial() });
-const ScheduleInput = IdInput.extend({ sendAt: z.string().datetime().nullable().optional() });
+const ScheduleInput = IdInput.extend({ sendAt: z.string().datetime({ offset: true }).nullable().optional() });
 const StateInput = IdInput.extend({ to: z.enum(["paused", "sending", "cancelled", "draft"]) });
 const EmailInput = z.object({ email: z.string().trim().toLowerCase().email() });
 
@@ -102,6 +102,8 @@ const plugin: SandboxedPlugin = {
 				const sent = await sendBatch(ctx, s);
 				if (!sent) await retryFailed(ctx, s);
 				await deliverDue(ctx);
+				// Expired rate-limit rows, a little every minute so a busy form never builds a backlog.
+				await sweepRateLimits(ctx, 5, 2);
 			}
 			if (event.name === "daily") {
 				await prunePending(ctx, s);
@@ -124,13 +126,22 @@ const plugin: SandboxedPlugin = {
 	},
 
 	routes: {
-		/** Signup. Always answers `{ ok: true }`, whether or not the address is new. */
+		/**
+		 * Signup. Always answers `{ ok: true }`, whether or not the address is new, with the Thanks page
+		 * setting as `thanks` (on refusals too), so the site helper can redirect without another call.
+		 */
 		subscribe: {
 			public: true,
 			methods: ["POST"],
 			handler: route("subscribe", async (r, ctx) => {
-				await subscribe(ctx, await settings(ctx), r.input, { ip: metaOf(r).ip });
-				return ok({});
+				const s = await settings(ctx);
+				try {
+					await subscribe(ctx, s, r.input, { ip: metaOf(r).ip });
+				} catch (err) {
+					if (err instanceof Refusal) return { ...fail(err.code), thanks: s.thanksPath };
+					throw err;
+				}
+				return ok({ thanks: s.thanksPath });
 			}),
 		},
 		/** The site's confirm page posts the id and token from the email link. */
@@ -258,7 +269,8 @@ const plugin: SandboxedPlugin = {
 			methods: ["GET", "POST"],
 			handler: route("campaigns/digest", async (r, ctx) => {
 				if (r.request.method === "GET") return ok({ items: await digestQueue(ctx) });
-				const subject = typeof (r.input as Record<string, unknown>)?.subject === "string" ? String((r.input as Record<string, unknown>).subject).slice(0, 200) : "What's new";
+				const given = (r.input as Record<string, unknown> | null)?.subject;
+				const subject = typeof given === "string" && given.trim() ? given : (await settings(ctx)).digestSubject;
 				return ok({ id: await draftDigest(ctx, actorOf(r), subject) });
 			}),
 		},

@@ -34,7 +34,7 @@ async function publishedEntry(ctx: PluginContext, s: Settings, ref: string) {
 	return { title: String(item.data.title ?? item.slug ?? entryId).slice(0, 200), website: typeof item.data.website === "string" ? item.data.website : null };
 }
 
-export async function submitClaim(ctx: PluginContext, s: Settings, raw: unknown, meta: { ip: string | null }, confirmPath: string) {
+export async function submitClaim(ctx: PluginContext, s: Settings, raw: unknown, meta: { ip: string | null }) {
 	const input = (raw ?? {}) as Record<string, unknown>;
 	if (honeypot(input)) return ACCEPTED;
 	const p = ClaimInput.safeParse(input);
@@ -42,7 +42,7 @@ export async function submitClaim(ctx: PluginContext, s: Settings, raw: unknown,
 	const c = p.data;
 	if (!(await turnstile(ctx, c.turnstileToken, meta.ip))) throw new Refusal("CHALLENGE_FAILED");
 	// The same answer whether limited, unknown or accepted: nothing to learn by probing.
-	if (!(await allow(ctx, "claim-ip", meta.ip, 20, 3600))) return ACCEPTED;
+	if (!(await allow(ctx, "claim-ip", meta.ip, s.claimIpLimit, 3600))) return ACCEPTED;
 	if (!(await allow(ctx, "claim-email", c.email, 3, 86_400))) return ACCEPTED;
 	if (!(await allow(ctx, "claim-entry", c.entry, 5, 86_400))) return ACCEPTED;
 	const entry = await publishedEntry(ctx, s, c.entry);
@@ -70,12 +70,12 @@ export async function submitClaim(ctx: PluginContext, s: Settings, raw: unknown,
 	};
 	await stores(ctx).claims.put(id("clm"), claim);
 	if (ctx.email) {
-		const link = `${ctx.site.url.replace(/\/$/, "")}${confirmPath}?t=${encodeURIComponent(secret)}`;
+		const link = `${s.claimConfirmUrl.startsWith("/") ? `${ctx.site.url.replace(/\/$/, "")}${s.claimConfirmUrl}` : s.claimConfirmUrl}?t=${encodeURIComponent(secret)}`;
 		await ctx.email.send({
 			to: c.email,
 			...(s.replyTo ? { replyTo: s.replyTo } : {}),
 			subject: `Confirm your claim on ${entry.title}`,
-			text: `Hello,\n\nSomeone asked to manage ${entry.title} using this address. If it was you, confirm here within 7 days:\n\n${link}\n\nIf it wasn't you, ignore this email and nothing happens.\n${s.senderName ? `\n${s.senderName}\n` : ""}`,
+			text: `Hello,\n\nSomeone asked to manage ${entry.title} using this address. If it was you, confirm here within ${s.claimLinkDays === 1 ? "1 day" : `${s.claimLinkDays} days`}:\n\n${link}\n\nIf it wasn't you, ignore this email and nothing happens.\n${s.senderName ? `\n${s.senderName}\n` : ""}`,
 		});
 	}
 	return ACCEPTED;
@@ -121,7 +121,7 @@ export async function confirmClaim(ctx: PluginContext, s: Settings, secret: stri
 	if (!secret || secret.length > 100) throw new Refusal("INVALID_TOKEN");
 	const { claims, orgs } = stores(ctx);
 	const found = (await claims.query({ where: { tokenHash: await sha256(secret) }, limit: 1 })).items[0];
-	if (!found || found.data.createdAt < new Date(Date.now() - 7 * 86_400_000).toISOString()) throw new Refusal("INVALID_TOKEN");
+	if (!found || found.data.createdAt < new Date(Date.now() - s.claimLinkDays * 86_400_000).toISOString()) throw new Refusal("INVALID_TOKEN");
 	if (found.data.status !== "pending") return { status: found.data.status };
 	const org = found.data.orgId ? await orgs.get(found.data.orgId) : null;
 	const entry = await publishedEntry(ctx, s, found.data.entryRef);
@@ -140,21 +140,23 @@ export async function confirmClaim(ctx: PluginContext, s: Settings, secret: stri
 export async function decideClaim(ctx: PluginContext, s: Settings, claimId: string, decision: "approve" | "reject" | "hold", reason: string | null, actor: string) {
 	const { claims, people } = stores(ctx);
 	const claim = await claims.get(claimId);
+	const to = { approve: "approved", reject: "rejected", hold: "held" } as const;
+	if (!Object.hasOwn(to, decision)) throw new Refusal("INVALID_INPUT");
 	if (!claim) throw new Refusal("NOT_FOUND");
 	if (decision === "reject" && !reason) throw new Refusal("REASON_REQUIRED");
-	const to = { approve: "approved", reject: "rejected", hold: "held" } as const;
 	const res = await claims.updateIf(claimId, { where: { status: { in: ["verified", "held"] } }, set: { status: to[decision], reason, decidedAt: new Date().toISOString(), decidedBy: actor } });
 	if (!res.applied) throw new Refusal("ALREADY_DECIDED");
 
 	if (decision === "approve") {
-		let orgId = claim.orgId ?? (await orgForEntry(ctx, claim.entryRef));
-		if (!orgId) orgId = (await createOrganisation(ctx, s, { name: claim.entryTitle, entries: [claim.entryRef] }, actor)).id;
+		// Whoever runs the entry now wins over whoever ran it when the claim was made.
+		let orgId = (await orgForEntry(ctx, claim.entryRef)) ?? claim.orgId;
+		if (!orgId) orgId = (await createOrganisation(ctx, s, { name: claim.entryTitle, entries: [claim.entryRef] }, actor, true)).id;
 		else {
 			const org = await stores(ctx).orgs.get(orgId);
 			if (org && !org.entries.includes(claim.entryRef)) await updateOrganisation(ctx, s, orgId, { entries: [...org.entries, claim.entryRef] }, actor);
 		}
 		const existingOwners = (await currentLinks(ctx, { orgId })).filter((l) => l.data.role === s.ownerRole);
-		const person = await ensurePerson(ctx, s, { email: claim.email, name: claim.name }, actor);
+		const person = await ensurePerson(ctx, s, { email: claim.email, name: claim.name }, actor, true);
 		const link = await linkOf(ctx, orgId, person.id);
 		if (link && !link.data.until) await setRole(ctx, link.id, s.ownerRole, actor);
 		else await addToOrganisation(ctx, orgId, person.id, { role: s.ownerRole, jobTitle: claim.jobTitle, primary: existingOwners.length === 0 }, actor);
@@ -183,10 +185,10 @@ export async function decideClaim(ctx: PluginContext, s: Settings, claimId: stri
 	await emit(ctx, `crm.claim.${to[decision]}`, { id: claimId, entry: claim.entryRef, email: claim.email, name: claim.name });
 }
 
-/** Unconfirmed claims go after 7 days, decided ones after the retention period. */
+/** Unconfirmed claims go once their link expires, decided ones after the retention period. */
 export async function pruneClaims(ctx: PluginContext, s: Settings) {
 	const { claims } = stores(ctx);
-	const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+	const weekAgo = new Date(Date.now() - s.claimLinkDays * 86_400_000).toISOString();
 	const stale = await claims.query({ where: { status: "pending", createdAt: { lt: weekAgo } }, limit: 50 });
 	const old = await claims.query({ where: { createdAt: { lt: new Date(Date.now() - s.claimDays * 86_400_000).toISOString() } }, limit: 50 });
 	const ids = [...stale.items, ...old.items.filter((c) => ["approved", "rejected", "withdrawn"].includes(c.data.status))].map((c) => c.id);

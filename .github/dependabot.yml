@@ -4,12 +4,24 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Pinned by EmDash's own toolchain: @emdash-cms/plugin-cli bundles tsdown 0.20 and @emdash-cms/plugin-test
+      # needs Vitest 4. Move these with an EmDash release that supports the next major, not on their own.
+      - dependency-name: vitest
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitest/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: tsdown
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       emdash:
         patterns: ["emdash", "@emdash-cms/*"]
       dev-tools:
         patterns: ["*"]
         exclude-patterns: ["emdash", "@emdash-cms/*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -33,7 +33,9 @@ import { verifyPass } from "@cherwell/emdash-crm/assertion";
 - Sign-in page (POST): `sendSignInLink(Astro, { key: env.CRM_KEY, email, next: "/members", adapter, createMagicLinkUrl })`. Its path goes in **Members area sign-in page** (`membersUrl`, default `/members/sign-in`).
 - Members pages: `crmClient(Astro).me()`.
 - Entry pages: a form that calls `submitClaim(Astro, formData, "listing:<id>")`.
-- `/claim/confirm`: show a button; on POST call `confirmClaim(Astro, token)`.
+- `/claim/confirm` (or `claimConfirmUrl`): show a button; on POST call `confirmClaim(Astro, token)`.
+
+Set **Time zone** (`timeZone`) if your renewal dates aren't in UTC.
 
 ## Check it works
 

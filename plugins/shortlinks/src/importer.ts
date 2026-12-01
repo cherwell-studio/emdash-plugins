@@ -22,8 +22,10 @@ const CALLS_PER_ROW = 5;
 const MAX_ROWS = 5000;
 
 export async function enqueue(ctx: PluginContext, csv: string, actor: string | null) {
-	const rows = parseCsv(csv).slice(0, MAX_ROWS);
 	const existing = await ctx.kv.get<Queue>(KEY);
+	// The whole queue is one KV value, so it's capped, not just each paste.
+	const waiting = existing?.rows.length ?? 0;
+	const rows = parseCsv(csv).slice(0, Math.max(0, MAX_ROWS - waiting));
 	const queue: Queue = existing && existing.rows.length ? { ...existing, rows: [...existing.rows, ...rows], total: existing.total + rows.length } : { rows, done: 0, skipped: 0, total: rows.length, actor, errors: [] };
 	await ctx.kv.set(KEY, queue);
 	return rows.length;

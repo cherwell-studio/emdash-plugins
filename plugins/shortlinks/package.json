@@ -53,16 +53,21 @@
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
 		"bundle": "emdash-plugin bundle",
-		"publish": "emdash-plugin publish"
+		"publish": "emdash-plugin publish",
+		"test:unit": "vitest run --project unit",
+		"coverage": "vitest run --project unit --coverage"
 	},
 	"peerDependencies": {
 		"emdash": ">=1.0.0"
 	},
 	"devDependencies": {
 		"@cherwell/emdash-kit": "workspace:*",
+		"@cherwell/emdash-testing": "workspace:*",
 		"@emdash-cms/blocks": "catalog:",
 		"@emdash-cms/plugin-cli": "catalog:",
 		"@emdash-cms/plugin-test": "catalog:",
+		"@types/node": "catalog:",
+		"@vitest/coverage-v8": "catalog:",
 		"emdash": "catalog:",
 		"qrcode-generator": "^2.0.4",
 		"tsdown": "catalog:",

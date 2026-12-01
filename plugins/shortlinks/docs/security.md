@@ -6,6 +6,6 @@ Report a vulnerability privately through [GitHub security advisories](https://gi
 - `content:read`: resolves links that point at an entry, so they follow it when its address changes
 - `network:request:unrestricted`: delivers webhooks to addresses the site owner enters
 
-**What it stores.** Its own plugin-storage collections (`links`, `stats`, `audit`, `webhooks`, `deliveries`) and settings. Secrets are `secret` settings, encrypted by EmDash.
+**What it stores.** Its own plugin-storage collections (`links`, `stats`, `audit`, `webhooks`, `deliveries`, `rate_limits`) and settings. Secrets are `secret` settings, encrypted by EmDash.
 
 **Public routes.** `resolve`, `qr`, `export` answer without a session and validate their input. Everything else needs an EmDash login with the permission listed in the [reference](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/shortlinks/docs/reference.md).

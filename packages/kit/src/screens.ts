@@ -34,6 +34,9 @@ const KIT_STRINGS = {
 	"kit.webhooks.URL_INVALID": "That isn't a web address.",
 	"kit.webhooks.URL_NOT_HTTPS": "Webhook URLs must start with https://",
 	"kit.webhooks.WEBHOOKS_UNAVAILABLE": "Webhooks aren't set up for this plugin.",
+	"kit.webhooks.FORBIDDEN": "Only administrators can change webhooks.",
+	"kit.webhooks.readOnly": "Only administrators can add, remove or retry webhooks.",
+	"kit.webhooks.EVENTS_INVALID": "None of those are events this plugin sends. Leave it blank or use * for all.",
 	"kit.audit.title": "Audit trail",
 	"kit.audit.intro": "Every change made in this plugin, by whom and when.",
 	"kit.audit.empty": "No changes recorded yet.",
@@ -64,7 +67,14 @@ const host = (u: string) => {
 	}
 };
 
-export async function webhooksScreen(ctx: PluginContext, t: T, events: string[], cursor?: string): Promise<View> {
+/** EmDash's administrator role. Webhooks send a plugin's data elsewhere, so only administrators manage them. */
+export const ADMIN_ROLE = 50;
+
+/**
+ * The webhooks screen. `canManage` false shows it read-only: no add form, remove or retry buttons
+ * (default true, for callers that check the role themselves).
+ */
+export async function webhooksScreen(ctx: PluginContext, t: T, events: string[], cursor?: string, canManage = true): Promise<View> {
 	const { endpoints, deliveries } = cols(ctx);
 	const [eps, recent] = await Promise.all([endpoints?.query({ orderBy: { createdAt: "desc" }, limit: 50 }), deliveries?.query({ orderBy: { createdAt: "desc" }, limit: 25, cursor })]);
 	const list = eps?.items ?? [];
@@ -84,7 +94,7 @@ export async function webhooksScreen(ctx: PluginContext, t: T, events: string[],
 				})
 			: b.empty({ title: t("kit.webhooks.empty.title"), description: t("kit.webhooks.empty.text") }),
 	];
-	if (list.length) {
+	if (list.length && canManage) {
 		out.push(
 			b.actions(
 				list.slice(0, 10).map((x) =>
@@ -98,11 +108,13 @@ export async function webhooksScreen(ctx: PluginContext, t: T, events: string[],
 		);
 	}
 	out.push(
-		b.form({
+		canManage
+			? b.form({
 			blockId: "kit_webhook_add",
 			fields: [e.textInput("url", t("kit.webhooks.url"), { placeholder: "https://hooks.example.com/emdash" }), e.textInput("events", t("kit.webhooks.events"), { placeholder: events.slice(0, 3).join(", ") }), e.textInput("description", t("kit.webhooks.description"))],
 			submit: { label: t("kit.webhooks.add"), actionId: "kit:webhook_add" },
-		}),
+			})
+			: b.context(t("kit.webhooks.readOnly")),
 		b.context(`${t("kit.col.events")}: ${events.join(", ")}`),
 		b.header(t("kit.webhooks.deliveries")),
 		b.table({
@@ -119,7 +131,7 @@ export async function webhooksScreen(ctx: PluginContext, t: T, events: string[],
 			...(recent?.hasMore && recent.cursor ? { nextCursor: recent.cursor } : {}),
 		}),
 	);
-	if (failed.length) out.push(b.actions([e.button("kit:webhook_retry", t("kit.webhooks.retry"), { value: failed.map((d) => d.id).slice(0, 10) })]));
+	if (failed.length && canManage) out.push(b.actions([e.button("kit:webhook_retry", t("kit.webhooks.retry"), { value: failed.map((d) => d.id).slice(0, 10) })]));
 	return { blocks: out };
 }
 
@@ -147,23 +159,34 @@ export async function auditScreen(ctx: PluginContext, t: T, cursor?: string): Pr
 	};
 }
 
-/** Handle a "kit:" interaction; null when it isn't one. */
-export async function kitInteraction(ctx: PluginContext, t: T, i: BlockInteraction, events: string[]): Promise<View | null> {
+/**
+ * Handle a "kit:" interaction; null when it isn't one.
+ *
+ * Adding, removing and retrying webhooks (`kit:webhook_*`) needs `user.role >= minRole` (default 50,
+ * administrator): an endpoint receives the plugin's data. Pass the route's `routeCtx.user`; without it those
+ * actions are refused and the webhooks screen is read-only. The audit trail and delivery log stay readable.
+ */
+export async function kitInteraction(ctx: PluginContext, t: T, i: BlockInteraction, events: string[], user?: { role?: number | null } | null, minRole = ADMIN_ROLE): Promise<View | null> {
+	const canManage = typeof user?.role === "number" && user.role >= minRole;
 	if (i.type === "page_load") {
-		if (i.page === "/webhooks") return webhooksScreen(ctx, t, events);
+		if (i.page === "/webhooks") return webhooksScreen(ctx, t, events, undefined, canManage);
 		if (i.page === "/audit") return auditScreen(ctx, t);
 		return null;
 	}
 	const action = i.action_id;
 	if (!action.startsWith("kit:")) return null;
 	if (action === "kit:audit_page") return auditScreen(ctx, t, cursorOf(i));
-	if (action === "kit:deliveries_page" || action === "kit:webhooks_page") return webhooksScreen(ctx, t, events, cursorOf(i));
+	if (action === "kit:deliveries_page" || action === "kit:webhooks_page") return webhooksScreen(ctx, t, events, cursorOf(i), canManage);
+	if (action.startsWith("kit:webhook_") && !canManage) return { ...(await webhooksScreen(ctx, t, events, undefined, false)), toast: { type: "error", message: t("kit.webhooks.FORBIDDEN") } };
 	if (i.type === "form_submit" && action === "kit:webhook_add") {
 		const v = (i.values ?? {}) as Record<string, unknown>;
-		const evs = String(v.events ?? "")
+		const asked = String(v.events ?? "")
 			.split(",")
 			.map((s) => s.trim())
-			.filter((x) => x === "*" || events.includes(x) || (x.endsWith(".*") && events.some((y) => y.startsWith(x.slice(0, -1)))));
+			.filter(Boolean);
+		const evs = asked.filter((x) => x === "*" || events.includes(x) || (x.endsWith(".*") && events.some((y) => y.startsWith(x.slice(0, -1)))));
+		// Names that match no event mustn't fall through to an empty list, which addEndpoint reads as "*".
+		if (asked.length && !evs.length) return { ...(await webhooksScreen(ctx, t, events)), toast: { type: "error", message: t("kit.webhooks.EVENTS_INVALID") } };
 		const res = await addEndpoint(ctx, { url: String(v.url ?? "").trim(), events: evs, description: String(v.description ?? "").trim() || null });
 		const view = await webhooksScreen(ctx, t, events);
 		return { ...view, toast: res.ok ? { type: "success", message: t("kit.webhooks.added") } : { type: "error", message: t(`kit.webhooks.${res.error}`) } };

@@ -39,10 +39,13 @@ export async function signLink(ctx: PluginContext, purpose: string, subject: str
 /** The subject when the link is valid for this purpose, else null. */
 export async function verifyLink(ctx: PluginContext, purpose: string, value: unknown): Promise<string | null> {
 	if (typeof value !== "string") return null;
+	// Split from the right: the subject is base64url and the expiry and signature have no dots, but a
+	// purpose may ("export.csv").
 	const parts = value.split(".");
-	if (parts.length !== 4 || parts[0] !== purpose) return null;
-	const [p, subject, exp, sig] = parts as [string, string, string, string];
-	if (Number(exp) < Date.now() / 1000) return null;
+	if (parts.length < 4) return null;
+	const [subject, exp, sig] = parts.slice(-3) as [string, string, string];
+	const p = parts.slice(0, -3).join(".");
+	if (p !== purpose || !/^\d+$/.test(exp) || Number(exp) < Date.now() / 1000) return null;
 	const expected = (await hmacSha256(await signingKey(ctx), `${p}.${subject}.${exp}`)).slice(0, 32);
 	if (!safeEqual(expected, sig)) return null;
 	try {

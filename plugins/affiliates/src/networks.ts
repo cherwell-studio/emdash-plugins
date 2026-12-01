@@ -324,10 +324,62 @@ export function pick(row: Record<string, string>, names: string[]): string | nul
 	return null;
 }
 
-/** "1,234.50", "£12.00", "-3.20" → minor units. Null when it isn't a number. */
+/** Largest amount taken, in minor units: anything bigger is a misread column, not a sale. */
+const MAX_MINOR = 1e13;
+
+/**
+ * "1,234.50", "£12.00", "-3.20", "1.234,56", "(3.20)" → minor units. Null when it isn't a number.
+ * The last separator followed by one or two digits (or three, with no other separator) is the decimal point.
+ */
 export function toMinor(raw: string | null): number | null {
 	if (raw === null) return null;
-	const cleaned = raw.replace(/[^0-9.,-]/g, "").replace(/,(?=\d{3}(\D|$))/g, "").replace(",", ".");
-	const n = Number(cleaned);
-	return Number.isFinite(n) && cleaned !== "" ? Math.round(n * 100) : null;
+	let t = raw.trim();
+	if (/\d[eE][+-]?\d/.test(t)) return null;
+	const negative = /^\(.*\)$/.test(t) || /^-|-$/.test(t.replace(/[^0-9.,-]/g, ""));
+	t = t.replace(/[^0-9.,]/g, "");
+	if (!/[0-9]/.test(t)) return null;
+	const lastDot = t.lastIndexOf(".");
+	const lastComma = t.lastIndexOf(",");
+	let decimal: "." | "," | null = null;
+	if (lastDot >= 0 && lastComma >= 0) decimal = lastDot > lastComma ? "." : ",";
+	else if (lastComma >= 0) decimal = /^\d{1,3}(,\d{3})+$/.test(t) ? null : ",";
+	else if (lastDot >= 0) decimal = /^\d{1,3}(\.\d{3}){2,}$/.test(t) ? null : ".";
+	const [whole, frac = ""] = decimal ? [t.slice(0, t.lastIndexOf(decimal)), t.slice(t.lastIndexOf(decimal) + 1)] : [t, ""];
+	const digits = whole.replace(/[.,]/g, "");
+	if (/[.,]/.test(frac) || (!digits && !frac)) return null;
+	// Exact decimal rounding, half away from zero, without binary floating point.
+	const padded = `${frac}000`;
+	let minor = Number(digits || "0") * 100 + Number(padded.slice(0, 2));
+	if (Number(padded[2]) >= 5) minor += 1;
+	if (!Number.isSafeInteger(minor) || minor > MAX_MINOR) return null;
+	return negative ? -minor : minor;
+}
+
+const SYMBOLS: Record<string, string> = { "£": "GBP", "€": "EUR", $: "USD", "US$": "USD", "¥": "JPY", "A$": "AUD", "C$": "CAD" };
+
+/** An ISO 4217 code from a network's currency field ("gbp", "£"); null when it can't be read. */
+export function currencyOf(raw: string | null | undefined): string | null {
+	const t = (raw ?? "").trim();
+	if (/^[A-Za-z]{3}$/.test(t)) return t.toUpperCase();
+	return SYMBOLS[t] ?? null;
+}
+
+/**
+ * A network's date as an ISO timestamp, or null. A date-time without a zone is UTC (the APIs are asked for
+ * UTC, and a server's own zone must not shift it); "dd/mm/yyyy" or "mm/dd/yyyy" follows `order`.
+ */
+export function parseWhen(raw: string | null | undefined, order: "mdy" | "dmy" = "mdy"): string | null {
+	let t = (raw ?? "").trim();
+	if (!t) return null;
+	const slash = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(t);
+	if (slash) {
+		const [, a, b, y, h = "0", mi = "0", sec = "0"] = slash;
+		const [m, d] = order === "dmy" ? [Number(b), Number(a)] : [Number(a), Number(b)];
+		const ms = Date.UTC(Number(y), m - 1, d, Number(h), Number(mi), Number(sec));
+		const out = new Date(ms);
+		return out.getUTCMonth() === m - 1 && out.getUTCDate() === d ? out.toISOString() : null;
+	}
+	if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(t)) t = `${t.replace(" ", "T")}Z`;
+	const ms = Date.parse(t);
+	return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 }

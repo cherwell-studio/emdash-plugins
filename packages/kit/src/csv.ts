@@ -36,13 +36,16 @@ export function parseCsv(text: string): Array<Record<string, string>> {
 	return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] ?? "").trim()])));
 }
 
-/** Spreadsheet-safe: cells that start with = + - @ are prefixed, so they can't run as formulas. */
+/**
+ * Spreadsheet-safe: text that starts with = + - @ (or a tab or CR) is prefixed, so it can't run as a
+ * formula. Numbers are left alone: -5 can't be a formula.
+ */
 function cell(v: unknown): string {
 	let s = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
-	if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+	if (typeof v !== "number" && typeof v !== "bigint" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
 	return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export function toCsv(columns: string[], rows: Array<Record<string, unknown>>): string {
-	return [columns.join(","), ...rows.map((r) => columns.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n";
+	return [columns.map(cell).join(","), ...rows.map((r) => columns.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n";
 }

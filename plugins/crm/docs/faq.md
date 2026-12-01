@@ -12,7 +12,7 @@ Mail scanners follow links and would confirm claims for people. So the emailed l
 
 ## Can the claim form be used to test email addresses?
 
-No. `claims/submit` answers the same whether the claim was accepted, rate-limited or for an unknown entry. Limits: 20 an hour per IP, 3 a day per address, 5 a day per entry. Turnstile is optional.
+No. `claims/submit` answers the same whether the claim was accepted, rate-limited or for an unknown entry. Limits: 20 an hour per IP (`claimIpLimit`), 3 a day per address, 5 a day per entry. Turnstile is optional.
 
 ## How do I handle a data request?
 
@@ -20,7 +20,7 @@ An administrator searches an email address in **CRM ▸ Data requests**. **Downl
 
 ## Can other plugins trust CRM membership?
 
-Yes. `crm.me()` returns a member pass for each organisation, signed with HMAC-SHA256 and valid for 15 minutes. A plugin with the same **Member pass key** checks it with `verifyPass` from `@cherwell/emdash-crm/assertion`.
+Yes. `crm.me()` returns a member pass for each organisation, signed with HMAC-SHA256 and valid for 15 minutes (`passMinutes`). A plugin with the same **Member pass key** checks it with `verifyPass` from `@cherwell/emdash-crm/assertion`.
 
 ## Does it run in a Cloudflare sandbox?
 

@@ -3,7 +3,7 @@ import type { PluginContext } from "emdash/plugin";
 
 import { type Block, type FieldDef, type Interaction, type T, type View, Refusal, blocks as b, cursorOf, elements as e, fieldInputs, fromForm, json, kitInteraction, signLink, when } from "@cherwell/emdash-kit";
 import { enqueue, progress, work } from "./importer";
-import { EVENTS, type Settings, type ShortLink, LinkInput, UpdateInput, createLink, deleteLink, expired, publicUrl, report, stores, updateLink } from "./links";
+import { EVENTS, type Settings, type ShortLink, LinkInput, UpdateInput, createLink, deleteLink, expired, localDate, publicUrl, report, stores, updateLink } from "./links";
 
 type Where = NonNullable<NonNullable<Parameters<StorageCollection<unknown>["query"]>[0]>["where"]>;
 const API = "/_emdash/api/plugins/shortlinks";
@@ -104,7 +104,7 @@ async function listView(ctx: PluginContext, t: T, s: Settings, filter: { campaig
 async function detailView(ctx: PluginContext, t: T, s: Settings, id: string): Promise<View> {
 	const l = await stores(ctx).links.get(id);
 	if (!l) throw new Refusal("NOT_FOUND");
-	const r = await report(ctx, id, 30);
+	const r = await report(ctx, id, 30, s.timeZone);
 	const path = `${s.prefix}${l.code}`;
 	const url = publicUrl(s, ctx.site.url, l.scope, l.code);
 	const qrToken = await signLink(ctx, "qr", url, 3600);
@@ -139,7 +139,7 @@ async function detailView(ctx: PluginContext, t: T, s: Settings, id: string): Pr
 					e.textInput("utmSource", t("links.utmSource"), opt(l.utm?.source)),
 					e.textInput("utmMedium", t("links.utmMedium"), opt(l.utm?.medium)),
 					e.textInput("utmCampaign", t("links.utmCampaign"), opt(l.utm?.campaign)),
-					e.dateInput("expiresOn", t("links.expires"), opt(l.expiresAt?.slice(0, 10))),
+					e.dateInput("expiresOn", t("links.expires"), opt(l.expiresAt ? localDate(new Date(l.expiresAt), s.timeZone) : null)),
 					...fieldInputs(defs, l.custom),
 				],
 				submit: { label: t("links.save"), actionId: `save:${id}` },
@@ -193,23 +193,25 @@ function inputFrom(v: Record<string, unknown>) {
 	};
 }
 
-export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Interaction, actor: string | null): Promise<View> {
-	const kit = await kitInteraction(ctx, t, i, EVENTS);
+/** `user` is the route's user: webhooks (which send link data elsewhere) are managed by administrators only. */
+export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Interaction, actor: string | null, user?: { role?: number | null } | null): Promise<View> {
+	const kit = await kitInteraction(ctx, t, i, EVENTS, user);
 	if (kit) return kit;
 	const toast = (view: View, ok: boolean, message: string): View => ({ ...view, toast: { type: ok ? "success" : "error", message } });
+	// Every view is awaited inside the try, so a refusal becomes a toast rather than escaping as a bare error.
 	try {
 		if (i.type === "page_load") {
-			if (i.page === "widget:clicks") return widget(ctx, t);
-			if (i.page === "/import") return importView(ctx, t);
-			return listView(ctx, t, s);
+			if (i.page === "widget:clicks") return await widget(ctx, t);
+			if (i.page === "/import") return await importView(ctx, t);
+			return await listView(ctx, t, s);
 		}
 		if (i.type === "block_action") {
 			const id = typeof i.value === "string" ? i.value : "";
 			switch (i.action_id) {
 				case "links_page":
-					return listView(ctx, t, s, {}, cursorOf(i));
+					return await listView(ctx, t, s, {}, cursorOf(i));
 				case "back":
-					return listView(ctx, t, s);
+					return await listView(ctx, t, s);
 				case "disable":
 				case "enable":
 					await updateLink(ctx, s, id, { status: i.action_id === "disable" ? "disabled" : "active" }, actor);
@@ -219,17 +221,17 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 					return toast(await listView(ctx, t, s), true, t("links.deleted"));
 				case "import_work":
 					await work(ctx, s);
-					return importView(ctx, t);
+					return await importView(ctx, t);
 			}
-			return listView(ctx, t, s);
+			return await listView(ctx, t, s);
 		}
 		const v = (i.values ?? {}) as Record<string, unknown>;
 		const [action, id = ""] = i.action_id.split(":");
 		switch (action) {
 			case "filter":
-				return listView(ctx, t, s, { campaign: str(v.campaign), status: str(v.status) });
+				return await listView(ctx, t, s, { campaign: str(v.campaign), status: str(v.status) });
 			case "open":
-				return detailView(ctx, t, s, str(v.id));
+				return await detailView(ctx, t, s, str(v.id));
 			case "create": {
 				const parsed = LinkInput.safeParse(inputFrom(v));
 				if (!parsed.success) throw new Refusal("INVALID_INPUT");
@@ -249,7 +251,7 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 				return toast(await importView(ctx, t), true, t("import.queued", { count: n }));
 			}
 		}
-		return listView(ctx, t, s);
+		return await listView(ctx, t, s);
 	} catch (err) {
 		const code = err instanceof Refusal ? err.code : "INTERNAL";
 		if (!(err instanceof Refusal)) ctx.log.error("Admin action failed", { action: i.type === "page_load" ? i.page : i.action_id });

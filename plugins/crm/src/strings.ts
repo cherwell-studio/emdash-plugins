@@ -155,6 +155,7 @@ export const strings: Catalogues = {
 		"privacy.export": "Download everything held",
 		"privacy.erase": "Erase",
 		"privacy.notFound": "Nobody with that email.",
+		"privacy.adminsOnly": "Only administrators can handle data requests.",
 
 		"widget.members": "Members",
 		"widget.renewing": "Renewing in 30 days",
@@ -202,5 +203,6 @@ export const strings: Catalogues = {
 		"error.LAST_OWNER": "Every organisation needs at least one owner.",
 		"error.CONFLICT": "Someone else changed this at the same time. Try again.",
 		"error.INTERNAL": "Something went wrong. Try again.",
+		"error.FORBIDDEN": "You don't have permission to do that.",
 	},
 };

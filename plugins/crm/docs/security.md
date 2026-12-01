@@ -7,6 +7,6 @@ Report a vulnerability privately through [GitHub security advisories](https://gi
 - `email:send`
 - `network:request:unrestricted`
 
-**What it stores.** Its own plugin-storage collections (`organisations`, `people`, `links`, `memberships`, `activities`, `tasks`, `claims`, `audit`, `webhooks`, `deliveries`) and settings. Secrets are `secret` settings, encrypted by EmDash.
+**What it stores.** Its own plugin-storage collections (`organisations`, `people`, `links`, `memberships`, `activities`, `tasks`, `claims`, `audit`, `webhooks`, `deliveries`, `rate_limits`) and settings. Secrets are `secret` settings, encrypted by EmDash.
 
 **Public routes.** `people/known`, `member/send-link`, `claims/submit`, `claims/confirm`, `privacy/download` answer without a session and validate their input. Everything else needs an EmDash login with the permission listed in the [reference](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/docs/reference.md).
