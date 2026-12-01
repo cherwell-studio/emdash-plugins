@@ -9,7 +9,7 @@ import { type FieldDef, Refusal, audit, emit, json, list, loadSettings, validate
 export interface ShortLink {
 	/** `${scope}|${code}`: unique. */
 	key: string;
-	/** A site key from the multisite plugin, or "" for every site. */
+	/** A site key (when one install serves several sites), or "" for every site. */
 	scope: string;
 	code: string;
 	/** An absolute http(s) URL, or "collection:id" for an entry. */

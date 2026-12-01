@@ -1,8 +1,8 @@
-<img src="assets/social-preview.png" alt="EmDash plugins by Cherwell Studio: Affiliate Links, CRM and Memberships, Newsletter, Short Links and Multisite">
+<img src="assets/social-preview.png" alt="EmDash plugins by Cherwell Studio: Affiliate Links, CRM and Memberships, Newsletter and Short Links">
 
 # EmDash plugins by Cherwell Studio
 
-Open-source plugins for [EmDash CMS](https://emdashcms.com), built for running real visitor-facing websites: earn from affiliate links, run memberships and claims, send a consent-first newsletter, make short links and QR codes, and serve several sites from one content pool.
+Open-source plugins for [EmDash CMS](https://emdashcms.com), built for running real visitor-facing websites: earn from affiliate links, run memberships and claims, send a consent-first newsletter, and make short links and QR codes.
 
 Every plugin runs in EmDash's sandbox with only the capabilities it declares, keeps its data in EmDash plugin storage, and comes with an admin UI, a JSON API, MCP tools for AI agents and small helpers for your Astro site. MIT licence.
 
@@ -11,7 +11,6 @@ Every plugin runs in EmDash's sandbox with only the capabilities it declares, ke
 | --- | --- | --- | --- |
 | <img src="plugins/affiliates/assets/icon.png" alt="" width="40"> | **[Affiliate Links](plugins/affiliates)** | Earn from links you already write: Awin, CJ, Impact, Booking.com and more, sponsored links, click IDs, conversions by page. | [`@cherwell/emdash-affiliates`](https://www.npmjs.com/package/@cherwell/emdash-affiliates) |
 | <img src="plugins/crm/assets/icon.png" alt="" width="40"> | **[CRM and Memberships](plugins/crm)** | Organisations, people, memberships and renewals, with listing claims and a members area your partners can sign in to. | [`@cherwell/emdash-crm`](https://www.npmjs.com/package/@cherwell/emdash-crm) |
-| <img src="plugins/multisite/assets/icon.png" alt="" width="40"> | **[Multisite](plugins/multisite)** | Serve several sites on their own domains from one EmDash content pool, with per-site wording, sitemaps and settings. | [`@cherwell/emdash-multisite`](https://www.npmjs.com/package/@cherwell/emdash-multisite) |
 | <img src="plugins/newsletter/assets/icon.png" alt="" width="40"> | **[Newsletter](plugins/newsletter)** | Consent-first newsletter: double opt-in, topics, a preference centre, scheduled batched campaigns, digests, bounces and erasure. | [`@cherwell/emdash-newsletter`](https://www.npmjs.com/package/@cherwell/emdash-newsletter) |
 | <img src="plugins/shortlinks/assets/icon.png" alt="" width="40"> | **[Short Links](plugins/shortlinks)** | Short, trackable links and QR codes for print, social and email, with campaign reports and no tracking cookies. | [`@cherwell/emdash-shortlinks`](https://www.npmjs.com/package/@cherwell/emdash-shortlinks) |
 <!-- plugins:end -->
