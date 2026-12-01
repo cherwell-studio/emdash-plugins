@@ -10,7 +10,7 @@ import plausible from "@cherwell/emdash-plausible";
 emdash({ plugins: [plausible] });
 ```
 
-Install it in-process, as above, for the plugin to add the tag. EmDash 1.6 doesn't add page fragments from sandboxed plugins. A sandboxed install still gives reports; see the FAQ for the tag.
+Install it in-process, as above, for the plugin to add the tag. EmDash 1.6 doesn't add page fragments from sandboxed plugins; a sandboxed install still gives reports, and your layout draws the tag with `plausibleTag`.
 
 ## 2. Add the proxy route
 
@@ -22,17 +22,20 @@ export const prerender = false;
 export const { GET, HEAD, POST } = plausibleProxy();
 ```
 
-It serves `GET /p/js/<file>.js` and `POST /p/api/event` and nothing else. For a self-hosted Plausible CE, pass `host: "https://stats.example.com"`. If you put the route elsewhere, set **Proxy path** to match.
+It serves `GET /p/js/<file>.js` and `POST /p/api/event` and nothing else. For a self-hosted Plausible CE, pass `host: "https://stats.example.com"`. If the route is elsewhere, set **Proxy path** to match.
 
 ## 3. Settings
 
 - **Site domain:** the site as Plausible knows it, such as `example.com`.
-- **Script file:** the file named in your Plausible snippet, `/js/pa-<id>.js` or `/js/script.js`.
-- **Stats API key:** create one in Plausible under **Account settings ▸ API keys**, for the reports.
+- **Script file:** the file in your Plausible snippet, `/js/pa-<id>.js` or `/js/script.js`.
+- **Stats API key:** for reports (Plausible's Business plan). Create one under **Account settings ▸ API keys**.
 - **Paths not tracked:** add any area visitors sign in to.
+- **Tracking:** **Off** if your site already sends its own events.
+
+In Plausible, add `page_type` and `collection` under **Custom properties** to report on them.
 
 ## 4. Check it works
 
-- Open a public page and look for the script under `/p/js/` in the page source.
-- Visit the page and watch Plausible's live view.
-- Open **Analytics** in the admin.
+- A public page's source has the script under `/p/js/`.
+- A visit shows in Plausible's live view.
+- **Analytics** in the admin shows numbers.

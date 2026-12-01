@@ -6,7 +6,7 @@ body:
     id: plugin
     attributes:
       label: Plugin
-      options: [Affiliate Links, CRM and Memberships, Newsletter, Short Links, A new plugin]
+      options: [Affiliate Links, CRM and Memberships, Newsletter, Plausible Analytics, Short Links, A new plugin]
     validations:
       required: true
   - type: textarea

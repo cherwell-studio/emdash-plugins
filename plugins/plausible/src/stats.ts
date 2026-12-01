@@ -7,7 +7,8 @@ import { PLAUSIBLE } from "./tag";
 /**
  * Reports from Plausible's Stats API v2 (POST /api/v2/query). A report is
  * four queries; it's kept in KV for `cacheMinutes`, so opening the admin
- * doesn't ask Plausible each time (the API allows 600 requests an hour).
+ * doesn't ask Plausible each time. The Stats API is a Business-plan feature,
+ * limited to 600 requests an hour across the whole Plausible team.
  */
 
 export const RANGES = ["7d", "30d", "12mo"] as const;

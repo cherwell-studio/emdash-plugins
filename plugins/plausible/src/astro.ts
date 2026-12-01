@@ -36,6 +36,9 @@ export interface PlausibleProxyOptions {
 	fetch?: typeof fetch;
 }
 
+/** Request headers passed on with an event, as Plausible's proxy guide lists them. */
+const PASSED = /^(user-agent|accept|accept-language|origin|referer|pragma|cache-control|sec-ch-ua(-[a-z-]+)?|sec-fetch-[a-z-]+)$/;
+
 /** An event is a few hundred bytes; anything far larger isn't one. */
 const MAX_EVENT = 8 * 1024;
 
@@ -76,13 +79,17 @@ export function plausibleProxy(opts: PlausibleProxyOptions = {}) {
 		const body = await ctx.request.text();
 		if (!body || body.length > MAX_EVENT) return text(400);
 		const headers: Record<string, string> = { "content-type": ctx.request.headers.get("content-type") ?? "application/json" };
-		const ua = ctx.request.headers.get("user-agent");
-		if (ua) headers["user-agent"] = ua.slice(0, 500);
+		// The browser's own headers Plausible's bot filter reads. Never cookies or credentials.
+		for (const [name, value] of ctx.request.headers) if (value && PASSED.test(name)) headers[name] = value.slice(0, 1000);
 		const ip = clientIp(ctx);
 		if (ip) headers["x-forwarded-for"] = ip;
 		try {
 			const res = await go(`${host}/api/event`, { method: "POST", headers, body });
-			return text(res.status, await res.text());
+			const out = text(res.status, await res.text());
+			// "1" when Plausible's filter dropped the event (still a 202): useful when checking a setup.
+			const dropped = res.headers.get("x-plausible-dropped");
+			if (dropped) out.headers.set("x-plausible-dropped", dropped);
+			return out;
 		} catch {
 			return text(502);
 		}

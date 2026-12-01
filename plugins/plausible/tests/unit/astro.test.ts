@@ -59,6 +59,25 @@ describe("plausibleProxy: events", () => {
 		expect(init?.headers).toEqual({ "content-type": "text/plain", "user-agent": "Mozilla/5.0 Safari/605", "x-forwarded-for": "203.0.113.9" });
 	});
 
+	it("passes on the browser headers Plausible's bot filter reads, never cookies, and reports a dropped event", async () => {
+		const go = upstream(() => new Response("ok", { status: 202, headers: { "x-plausible-dropped": "1" } }));
+		const { POST } = plausibleProxy({ fetch: go as never });
+		const res = await POST(
+			context("api/event", {
+				method: "POST",
+				body: "{}",
+				clientAddress: "203.0.113.9",
+				headers: { referer: "https://example.com/walks/", origin: "https://example.com", "accept-language": "en-GB", "sec-ch-ua-mobile": "?0", "sec-fetch-site": "same-origin", cookie: "session=secret", authorization: "Bearer x", "x-custom": "no" },
+			}),
+		);
+		expect(res.headers.get("x-plausible-dropped")).toBe("1");
+		const sent = go.mock.calls[0]![1]?.headers as Record<string, string>;
+		expect(sent).toMatchObject({ referer: "https://example.com/walks/", origin: "https://example.com", "accept-language": "en-GB", "sec-ch-ua-mobile": "?0", "sec-fetch-site": "same-origin", "x-forwarded-for": "203.0.113.9" });
+		expect(Object.keys(sent)).not.toContain("cookie");
+		expect(Object.keys(sent)).not.toContain("authorization");
+		expect(Object.keys(sent)).not.toContain("x-custom");
+	});
+
 	it("falls back to Cloudflare's header when the adapter has no client address", async () => {
 		const go = upstream(() => new Response("ok"));
 		const { POST } = plausibleProxy({ fetch: go as never });
