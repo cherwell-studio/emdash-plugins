@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { type AstroLike, confirmClaim, crmClient, sendSignInLink, submitClaim } from "../../src/astro";
+import { type AstroLike, confirmClaim, crmClient, finishSignIn, sendSignInLink, submitClaim } from "../../src/astro";
 
 type Call = { id: string; method: string; path: string; url: string; headers: Record<string, string>; body: any; user?: unknown };
 
@@ -109,5 +109,32 @@ describe("sendSignInLink", () => {
 		const refused = fake({ answer: () => ({ data: { ok: false, error: "FORBIDDEN" } }) });
 		await sendSignInLink(refused.ctx, { key: "wrong", email: "sam@hooky.example", adapter, createMagicLinkUrl: makeLink });
 		expect(refused.calls).toHaveLength(1);
+	});
+
+	it("sends the site's own confirm page instead of EmDash's when given confirmPath", async () => {
+		const { ctx, calls } = fake({ answer: (c) => (c.path === "people/known" ? { data: { ok: true, known: true, name: "Sam" } } : { data: { ok: true } }) });
+		const adapter = adapterWith({ id: "u9", email: "sam@hooky.example" });
+		await sendSignInLink(ctx, { key: "k", email: "sam@hooky.example", next: "/partners/", confirmPath: "/partners/login/confirm", adapter, createMagicLinkUrl: makeLink });
+		await sendSignInLink(ctx, { key: "k", email: "sam@hooky.example", next: "//evil.example", confirmPath: "/partners/login/confirm", adapter, createMagicLinkUrl: makeLink });
+		const [first, second] = calls.filter((c) => c.path === "member/send-link").map((c) => new URL(c.body.link));
+		expect(`${first!.origin}${first!.pathname}`).toBe("https://example.com/partners/login/confirm");
+		expect(Object.fromEntries(first!.searchParams)).toEqual({ token: "u9", next: "/partners/" });
+		expect(second!.searchParams.get("next")).toBe("/members");
+	});
+});
+
+describe("finishSignIn", () => {
+	it("starts the session for a good token and answers false otherwise", async () => {
+		const session = { set: vi.fn() };
+		const verifyMagicLink = vi.fn(async (_a: never, token: string) => {
+			if (token !== "good") throw new Error("invalid_token");
+			return { id: "u9" };
+		});
+		expect(await finishSignIn({ session }, { token: "good", adapter: {}, verifyMagicLink })).toBe(true);
+		expect(session.set).toHaveBeenCalledWith("user", { id: "u9" });
+		expect(await finishSignIn({ session }, { token: "used", adapter: {}, verifyMagicLink })).toBe(false);
+		expect(await finishSignIn({ session }, { token: "", adapter: {}, verifyMagicLink })).toBe(false);
+		expect(await finishSignIn({}, { token: "good", adapter: {}, verifyMagicLink })).toBe(false);
+		expect(session.set).toHaveBeenCalledTimes(1);
 	});
 });

@@ -2,7 +2,7 @@
  * Site side of CRM and Memberships: claim forms, the claim confirm page,
  * members sign-in, and a typed client for members-area pages.
  *
- *   import { crmClient, submitClaim, confirmClaim, sendSignInLink } from "@cherwell/emdash-crm/astro";
+ *   import { crmClient, submitClaim, confirmClaim, sendSignInLink, finishSignIn } from "@cherwell/emdash-crm/astro";
  *
  * Everything calls the plugin in-process through EmDash's own handlers, so
  * route permissions are enforced as for any request.
@@ -105,7 +105,12 @@ export function confirmClaim(ctx: AstroLike, token: string) {
  *
  *   import { createKyselyAdapter } from "@emdash-cms/auth/adapters/kysely";
  *   import { createMagicLinkUrl } from "@emdash-cms/auth";
- *   await sendSignInLink(Astro, { key: env.CRM_KEY, adapter: createKyselyAdapter(db), createMagicLinkUrl, email, next: "/members" });
+ *   await sendSignInLink(Astro, { key: env.CRM_KEY, adapter: createKyselyAdapter(db), createMagicLinkUrl, email, next: "/members", confirmPath: "/members/login/confirm" });
+ *
+ * Give `confirmPath` so members never see EmDash's admin sign-in screen: the
+ * link then opens that page of the site with `token` and `next`, and the page
+ * finishes the sign-in with `finishSignIn` when the member presses a button.
+ * Without it, the link is EmDash's own, which confirms on the admin screen.
  */
 export async function sendSignInLink(
 	ctx: AstroLike,
@@ -114,6 +119,8 @@ export async function sendSignInLink(
 		email: string;
 		next?: string;
 		siteName?: string;
+		/** The site's own page that finishes signing in, e.g. "/members/login/confirm". */
+		confirmPath?: string;
 		adapter: { getUserByEmail(email: string): Promise<{ id: string; email: string } | null>; createUser(u: Record<string, unknown>): Promise<{ id: string; email: string }> };
 		createMagicLinkUrl: (adapter: never, user: { id: string; email: string }, baseUrl: string) => Promise<string>;
 	},
@@ -125,8 +132,36 @@ export async function sendSignInLink(
 	if (!known.ok || !known.known) return;
 	let user = await opts.adapter.getUserByEmail(email);
 	user ??= await opts.adapter.createUser({ email, name: known.name ?? null, role: 10, emailVerified: true });
-	const link = new URL(await opts.createMagicLinkUrl(opts.adapter as never, user, ctx.url.origin));
-	const next = opts.next ?? "/members";
-	link.searchParams.set("redirect", next.startsWith("/") && !next.startsWith("//") ? next : "/members");
+	const emdashLink = new URL(await opts.createMagicLinkUrl(opts.adapter as never, user, ctx.url.origin));
+	const next = opts.next && opts.next.startsWith("/") && !opts.next.startsWith("//") ? opts.next : "/members";
+	let link = emdashLink;
+	if (opts.confirmPath) {
+		link = new URL(opts.confirmPath, ctx.url.origin);
+		link.searchParams.set("token", emdashLink.searchParams.get("token") ?? "");
+		link.searchParams.set("next", next);
+	} else link.searchParams.set("redirect", next);
 	await publicCall(ctx, "member/send-link", { email, link: link.toString(), siteName: opts.siteName }, headers);
+}
+
+/**
+ * The other half of `confirmPath`: on the site's confirm page, when the member
+ * presses Continue (a POST, so mail scanners that open every link can't use
+ * up the single-use token), verify the token and start their EmDash session.
+ * Answers false for a wrong, used or expired link.
+ *
+ *   import { verifyMagicLink } from "@emdash-cms/auth";
+ *   if (Astro.request.method === "POST" && (await finishSignIn(Astro, { token, adapter, verifyMagicLink }))) return Astro.redirect(next, 303);
+ */
+export async function finishSignIn(
+	ctx: { session?: { set(key: "user", value: { id: string }): void } },
+	opts: { token: string; adapter: unknown; verifyMagicLink: (adapter: never, token: string) => Promise<{ id: string }> },
+): Promise<boolean> {
+	if (!opts.token || !ctx.session) return false;
+	try {
+		const user = await opts.verifyMagicLink(opts.adapter as never, opts.token);
+		ctx.session.set("user", { id: user.id });
+		return true;
+	} catch {
+		return false;
+	}
 }
