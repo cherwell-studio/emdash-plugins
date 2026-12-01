@@ -33,7 +33,7 @@ pnpm check
 
 Maintainers only.
 
-- **npm:** merging the "Version packages" pull request that Changesets opens publishes the changed packages to npm with provenance (`.github/workflows/release.yml`, using the `NPM_TOKEN` secret).
+- **npm:** merging the "Version packages" pull request that Changesets opens publishes the changed packages to npm with provenance (`.github/workflows/release.yml`). The workflow is off until the repository variable `RELEASES` is `on`; set it once the `@cherwell` npm scope has an `NPM_TOKEN` secret here, or npm trusted publishing is configured for each package.
 - **EmDash registry:** each plugin's `emdash-plugin.jsonc` names the publisher's DID. Run `pnpm --filter @cherwell/emdash-<slug> exec emdash-plugin release setup` once to create the registry release workflow; after that, registry releases follow the same Changesets release. The registry limits each file in a bundle to 128 KB, so run `pnpm --filter @cherwell/emdash-<slug> bundle` before a release to check.
 
 ## Code of conduct

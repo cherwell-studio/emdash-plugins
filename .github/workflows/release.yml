@@ -13,11 +13,14 @@ concurrency: release-${{ github.ref }}
 
 jobs:
   release:
+    # Off until npm publishing is set up: create the repository variable RELEASES=on (Settings ▸ Variables) after
+    # adding NPM_TOKEN or configuring npm trusted publishing for each @cherwell package. See CONTRIBUTING.md.
+    if: ${{ vars.RELEASES == 'on' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
