@@ -19,6 +19,11 @@ This repository holds Cherwell Studio's open-source EmDash CMS plugins: one pack
 - Registry pages (`docs/overview.md`, `docs/install.md`, `docs/faq.md`, `CHANGELOG.md`) must stay under 2,000 characters each.
 - Add a changeset (`pnpm changeset`) for any change a user would notice.
 
+## Commits
+
+- One line only: a Conventional Commits subject (`feat: …`, `fix: …`, `chore: …`, `ci: …`, `docs: …`, `test: …`), at most 72 characters. No body, no description.
+- No attribution of any kind: no `Co-Authored-By` trailer, no "Generated with" line, no session links, in commits or pull requests.
+
 ## Commands
 
 ```sh
