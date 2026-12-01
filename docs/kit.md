@@ -34,4 +34,4 @@ It's written for EmDash's sandbox: Web APIs only, no Node built-ins, and every h
 
 ## Using it outside this repo
 
-Private plugins (Cherwell's DMO port in `../cherwell-emdash`) use the same package. Until npm releases are switched on (`RELEASES=on`), they take it as a packed tarball: `node tools/vendor-plugins.mjs kit testing` in that repo runs `pnpm pack` here.
+Your own plugins can use the same package: add it as a dev dependency and let your build bundle it. Until npm releases are switched on (`RELEASES=on`), install it from a tarball made with `pnpm pack` in `packages/kit`.
