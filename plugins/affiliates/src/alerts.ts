@@ -5,8 +5,9 @@
  */
 import type { PluginContext } from "emdash/plugin";
 
-import { type T, budgetOf, emit, logFailure, money, translator, when } from "@cherwell/emdash-kit";
+import { type T, budgetOf, emit, escapeHtml, logFailure, money, prepareEmail, translator, when } from "@cherwell/emdash-kit";
 import { allProgrammes, report } from "./core";
+import { EMAILS } from "./emails";
 import { ALERT_EVENTS, type Link, type Programme, type Settings, WEEKDAYS, day, isActive, stores } from "./model";
 import { type Converted, type Row, metrics, periodOf, shift, totalsFor, totalsRows } from "./report";
 import { strings } from "./strings";
@@ -112,6 +113,22 @@ export function summaryText(t: T, site: string, x: Summary, prefix: string): str
 	return out.join("\n");
 }
 
+/** The summary as HTML, for the email's {{{summaryHtml}}}: the same lines as the text, escaped. */
+export function summaryHtml(t: T, site: string, x: Summary, prefix: string): string {
+	const p = (s: string) => `<p>${escapeHtml(s)}</p>`;
+	const h = (s: string) => `<h2 style="font-size: 18px; margin: 24px 0 8px;">${escapeHtml(s)}</h2>`;
+	const ul = (items: string[]) => `<ul>${items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>`;
+	const out = [p(t("mail.heading", { site, from: when(x.from), to: when(x.to) }))];
+	out.push(ul([`${t("report.clicks")}: ${x.clicks}${pct(x.change.clicks)}`, `${t("report.conversions")}: ${x.conversions}${pct(x.change.conversions)}`, `${t("report.commission")}: ${amounts(x.commission)}`]));
+	const conv = convertedLine(t, x.converted);
+	if (conv) out.push(p(conv));
+	if (x.topPages.length) out.push(h(t("mail.topPages")), ul(x.topPages.map((r) => `${r.page}: ${t("mail.row", { clicks: r.clicks, commission: amounts(r.commission) })}`)));
+	if (x.topProgrammes.length) out.push(h(t("mail.topProgrammes")), ul(x.topProgrammes.map((r) => `${r.name}: ${t("mail.row", { clicks: r.clicks, commission: amounts(r.commission) })}`)));
+	const lines = alertLines(t, x.alerts, prefix);
+	out.push(h(t("mail.alerts")), lines.length ? ul(lines) : p(t("mail.noAlerts")));
+	return out.join("\n");
+}
+
 /** One line per alert, for the email and the Performance screen. */
 export function alertLines(t: T, a: Alerts, prefix: string): string[] {
 	return [
@@ -134,7 +151,8 @@ export async function scheduleSummary(ctx: PluginContext, s: Settings, now = new
  * Emails go only when the host has an email transport; alerts go as webhook events either way.
  */
 export async function runSummary(ctx: PluginContext, s: Settings) {
-	if (!budgetOf(ctx).fits(22)) return null;
+	// 22 for the summary and its webhooks, 2 for the email's template (kit prepareEmail).
+	if (!budgetOf(ctx).fits(24)) return null;
 	const due = await ctx.kv.get<string>("summary:due");
 	if (!due) return null;
 	await ctx.kv.delete("summary:due");
@@ -143,12 +161,23 @@ export async function runSummary(ctx: PluginContext, s: Settings) {
 	const t = translator(strings, ctx.site.locale);
 	let sent = 0;
 	const to = recipientsOf(s.summaryTo);
-	if (ctx.email && to.length) {
-		const subject = t("mail.subject", { site: ctx.site.name || ctx.site.url, from: when(x.from), to: when(x.to) });
-		const text = summaryText(t, ctx.site.name || ctx.site.url, x, s.prefix);
+	const render = ctx.email && to.length ? await prepareEmail(ctx, EMAILS, "weekly-summary") : null;
+	if (ctx.email && render) {
+		const site = ctx.site.name || ctx.site.url;
+		const mail = render({
+			site,
+			from: when(x.from),
+			to: when(x.to),
+			clicks: `${x.clicks}${pct(x.change.clicks)}`,
+			conversions: `${x.conversions}${pct(x.change.conversions)}`,
+			commission: amounts(x.commission),
+			alertCount: alertCount(x.alerts) || "",
+			summary: summaryText(t, site, x, s.prefix),
+			summaryHtml: summaryHtml(t, site, x, s.prefix),
+		});
 		for (const address of to) {
 			try {
-				await ctx.email.send({ to: address, subject, text });
+				await ctx.email.send({ to: address, ...mail });
 				sent++;
 			} catch (err) {
 				logFailure(ctx.log, "summary:email", err);

@@ -1,7 +1,7 @@
 import type { PluginContext } from "emdash/plugin";
 
 import { type Block, type Interaction, type T, type View, Refusal, blocks as b, cursorOf, elements as e, kitInteraction, list, logFailure, signLink, when } from "@cherwell/emdash-kit";
-import { CampaignInput, compose, digestQueue, draft, draftDigest, setState, start } from "./campaigns";
+import { CampaignInput, campaignTemplate, compose, digestQueue, draft, draftDigest, setState, start } from "./campaigns";
 import { EVENTS, type Settings, stores, subscriberId } from "./model";
 import { continueImport, eraseSubscriber, importCsv, manageLink } from "./subscribers";
 
@@ -102,7 +102,7 @@ async function subscribersView(ctx: PluginContext, t: T, s: Settings, admin: boo
 				{ key: "source", label: t("col.source") },
 				{ key: "since", label: t("col.since") },
 			],
-			rows: page.items.map(({ data }) => ({ email: data.email, topics: data.topics.join(", "), source: data.consent?.source ?? "", since: when(data.confirmedAt ?? data.createdAt) })),
+			rows: page.items.map(({ data }) => ({ email: data.email, topics: data.topics.join(", "), source: data.consent?.source ?? "", since: when(data.confirmedAt) })),
 			pageActionId: "subs_page",
 			emptyText: t("subs.empty"),
 			...(page.hasMore && page.cursor ? { nextCursor: page.cursor } : {}),
@@ -201,7 +201,7 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 					const c = await stores(ctx).campaigns.get(campaignId);
 					if (!c || !ctx.email || !user?.email) throw new Refusal("NOT_FOUND");
 					const manage = await manageLink(ctx, s, { id: await subscriberId(user.email) });
-					await ctx.email.send({ to: user.email, ...compose(s, c, manage, "[Test] ") });
+					await ctx.email.send({ to: user.email, ...compose(await campaignTemplate(ctx), s, c, manage, "[Test] ") });
 					return toast(await campaignsView(ctx, t, s), true, t("camp.done.test", { email: user.email }));
 				}
 				// Sending to the whole list is for administrators.

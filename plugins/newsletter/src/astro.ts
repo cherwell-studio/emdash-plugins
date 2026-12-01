@@ -63,7 +63,7 @@ export function newsletter(ctx: PageContext, opts: NewsletterOptions = {}) {
 			const v = ctx.request.headers.get(h);
 			if (v) headers.set(h, v);
 		}
-		const req = new Request(url, { method, headers, ...(method === "POST" ? { body: JSON.stringify(body ?? {}) } : {}) });
+		const req = new Request(url, { method, headers, ...(method === "POST" ? { body: JSON.stringify(body) } : {}) });
 		const res = (await fn(pluginId, method, `/${route}`, req)) as { data?: unknown };
 		return ((res && typeof res === "object" && "data" in res ? res.data : res) ?? { ok: false, error: "UNAVAILABLE" }) as Result<T>;
 	}

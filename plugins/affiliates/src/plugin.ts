@@ -8,6 +8,7 @@ import {
 	budgetOf,
 	budgeted,
 	deliverDue,
+	emailInteraction,
 	fail,
 	localeOf,
 	logFailure,
@@ -24,6 +25,7 @@ import {
 	verifyLink,
 } from "@cherwell/emdash-kit";
 import { handleAdmin } from "./admin";
+import { EMAILS } from "./emails";
 import { runSummary, scheduleSummary, weeklySummary } from "./alerts";
 import { LinkInput, LinkUpdateInput, ProgrammeInput, allProgrammes, checkHealth, createLink, endSplit, noteEntry, pagesLinking, prune, publicConfig, report, resolveClick, retireLink, rowFrom, runSync, saveProgramme, scheduleSync, updateLink, upsertConversion, workImport } from "./core";
 import { hrefsIn, matcher } from "./match";
@@ -43,7 +45,7 @@ import { strings } from "./strings";
  * plugin route redirect off-site.
  */
 
-type RouteCtx = { input: unknown; request: { url: string; method: string; headers: Record<string, string> }; requestMeta?: unknown; user?: { id: string; role?: number }; ui?: { locale?: string; entry?: { collection: string; id: string } } };
+type RouteCtx = { input: unknown; request: { url: string; method: string; headers: Record<string, string> }; requestMeta?: unknown; user?: { id: string; email?: string; role?: number }; ui?: { locale?: string; entry?: { collection: string; id: string } } };
 
 const isAdmin = (r: RouteCtx) => (r.user?.role ?? 0) >= 50;
 type Ctx = PluginContext;
@@ -68,8 +70,8 @@ function bodyFields(raw: unknown): Record<string, unknown> {
 	if (!text) return {};
 	if (text.startsWith("{")) {
 		try {
-			const v = JSON.parse(text) as unknown;
-			return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+			// Starts with "{", so it parses to an object or not at all.
+			return JSON.parse(text) as Record<string, unknown>;
 		} catch {
 			return {};
 		}
@@ -251,7 +253,7 @@ const plugin: SandboxedPlugin = {
 			permission: "settings:manage",
 			methods: ["POST"],
 			handler: route("programmes/save", async (r, ctx) => {
-				if ((r.user?.role ?? 0) < 50) return fail("FORBIDDEN");
+				if (!isAdmin(r)) return fail("FORBIDDEN");
 				const p = parse(SaveInput, r.input);
 				if (!p.ok) return p;
 				const { id, ...input } = p.data;
@@ -341,7 +343,7 @@ const plugin: SandboxedPlugin = {
 			permission: "settings:manage",
 			methods: ["POST"],
 			handler: route("export/link", async (r, ctx) => {
-				if ((r.user?.role ?? 0) < 50) return fail("FORBIDDEN");
+				if (!isAdmin(r)) return fail("FORBIDDEN");
 				const p = parse(ExportInput, r.input);
 				if (!p.ok) return p;
 				const period = periodOf(p.data);
@@ -420,7 +422,10 @@ const plugin: SandboxedPlugin = {
 			permission: "content:edit_any",
 			handler: route("admin", async (r, ctx) => {
 				const t = translator(strings, localeOf(r));
-				return handleAdmin(ctx, t, await settings(ctx), r.input as Interaction, actorOf(r, "admin"), (r.user?.role ?? 0) >= 50);
+				// The Emails screen (kit email-screens.ts): templates for the weekly summary.
+				const mail = await emailInteraction(ctx, t, r.input as Interaction, EMAILS, r.user);
+				if (mail) return mail;
+				return handleAdmin(ctx, t, await settings(ctx), r.input as Interaction, actorOf(r, "admin"), isAdmin(r));
 			}),
 		},
 	},

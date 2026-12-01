@@ -41,7 +41,7 @@ export function parseRates(currency: string, text: string, date = ""): Rates | n
 			if (!l) continue;
 			const [k, v] = l.split(/[=:]/).map((x) => x.trim());
 			if (v === undefined) out.problems.push(l.slice(0, 40));
-			else pairs.push([k ?? "", v]);
+			else pairs.push([k!, v]);
 		}
 	}
 	for (const [k, v] of pairs) {

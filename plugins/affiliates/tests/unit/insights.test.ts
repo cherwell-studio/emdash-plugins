@@ -7,7 +7,7 @@ import { validateBlockResponse } from "@cherwell/emdash-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ADMIN, EDITOR, POSTBACK, action, api, awin, click, clickRef, cron, noOverrun, page, plugin, postback, setup, submit, text } from "./helpers";
-import { alertsFrom, recipientsOf, scheduleSummary, summaryText } from "../../src/alerts";
+import { alertsFrom, recipientsOf, scheduleSummary, summaryHtml, summaryText } from "../../src/alerts";
 import { convert, parseRates } from "../../src/currency";
 import { outboundOf } from "../../src/core";
 import { ignoreRules, ignored, rank, scanOnUpgrade, siteOf, startScan, workScan } from "../../src/opportunities";
@@ -297,6 +297,9 @@ describe("weekly summary and alerts", () => {
 		expect(t.sent[0]!.text).toContain("Converted: £10.00 at your rates (EUR 0.85) from 30 Nov 2026.");
 		expect(t.sent[0]!.text).toContain("Sykes Cottages: 1 clicks, £10.00");
 		expect(t.sent[0]!.text).toContain("Ending soon ends on");
+		// HTML in EmDash's email layout, with the summary as lists.
+		expect(t.sent[0]!.html).toContain('<h1 style="font-size: 24px; margin-bottom: 20px;">Affiliate summary for Example');
+		expect(t.sent[0]!.html).toContain("<li>Sykes Cottages: 1 clicks, £10.00</li>");
 		const events = t.storage.deliveries!.all().map((d) => (d.data as { event: string }).event);
 		expect(events).toContain("affiliates.summary.weekly");
 		expect(events).toContain("affiliates.alert.programme_ending");
@@ -305,6 +308,18 @@ describe("weekly summary and alerts", () => {
 		// Once only.
 		await cron(t, "minute");
 		expect(t.sent).toHaveLength(2);
+		noOverrun(t);
+	});
+
+	it("uses the site's own template and layout from the Emails screen", async () => {
+		const t = await setup({ weeklySummary: true, summaryTo: "owner@example.com" });
+		await awin(t);
+		await submit(t, "kit:email_save:weekly-summary", { subject: "{{site}} this week: {{clicks}} clicks", text: "{{summary}}", html: "<p>{{clicks}} clicks{{#alertCount}}, {{alertCount}} alerts{{/alertCount}}</p>" });
+		await submit(t, "kit:email_layout_save", { layout: "<main class='brand'>{{{content}}}</main>" });
+		await t.kv.set("summary:due", iso(0));
+		await cron(t, "minute");
+		expect(t.sent[0]).toMatchObject({ subject: "Example this week: 0 clicks" });
+		expect(t.sent[0]!.html).toMatch(/^<main class='brand'><!--email:content-->\n<p>0 clicks<\/p>/);
 		noOverrun(t);
 	});
 
@@ -362,6 +377,10 @@ describe("weekly summary and alerts", () => {
 		expect(withAlerts).toContain("Clicks: 0 (-20%)");
 		expect(withAlerts).toContain("- Clicks fell 80% on the week before (50 to 10)");
 		expect(withAlerts).toContain("- /go/x: its destination answered nothing");
+		const html = summaryHtml(t, "<Example>", x as never, "/go/");
+		expect(html).toContain("&lt;Example&gt;");
+		expect(html).toContain("<p>None.</p>");
+		expect(summaryHtml(t, "Example", { ...x, alerts: withAlerts && { ...x.alerts, linkFailing: [{ slug: "x", destination: "", status: 500, checkedAt: "2026-12-01T00:00:00Z" }] } } as never, "/go/")).toContain("<li>/go/x: its destination answered 500");
 	});
 });
 

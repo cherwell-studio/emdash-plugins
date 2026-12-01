@@ -87,6 +87,7 @@ Plugin-owned collections (EmDash plugin storage), with their indexes.
 | `/networks` | Networks | Affiliates |
 | `/pages` | Pages linking | Affiliates |
 | `/opportunities` | Opportunities | Affiliates |
+| `/emails` | Emails | Affiliates |
 | `/webhooks` | Webhooks | Affiliates |
 | `/audit` | Audit trail | Affiliates |
 

@@ -8,15 +8,15 @@ import { type ScanState, opportunities, startScan } from "./opportunities";
 import { type BreakdownRow, DIMS, type Dim, type Earning, NONE, type Report, exportLink, metrics, periodOf, totalsFor, totalsRows } from "./report";
 import { parseGeoText, parseVariantsText, tagsOf } from "./routing";
 import { CONNECTORS } from "./connectors";
-import { NETWORKS, networkKeys } from "./networks";
+import { NETWORKS, hostsOf, networkKeys, networkName } from "./networks";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-type Earnings = Record<string, { count: number; commission: number; approved?: number }>;
-const sum = (e: Earnings, k: "commission" | "approved" | "count") =>
+type Earnings = Record<string, { commission: number; approved: number }>;
+const sum = (e: Earnings, k: "commission" | "approved") =>
 	Object.entries(e)
-		.filter(([, v]) => (v[k] ?? 0) !== 0)
-		.map(([cur, v]) => (k === "count" ? String(v.count) : money(v[k] ?? 0, cur)))
-		.join(" + ") || (k === "count" ? "0" : "—");
+		.filter(([, v]) => v[k] !== 0)
+		.map(([cur, v]) => money(v[k], cur))
+		.join(" + ") || "—";
 const moneyOf = (e: Record<string, Earning>, k: "epc" | "aov") =>
 	Object.entries(e)
 		.filter(([, v]) => v[k] !== null)
@@ -122,7 +122,7 @@ async function reportView(ctx: PluginContext, t: T, s: Settings, state: ReportSt
 			}),
 		);
 	} else {
-		const name = (row: BreakdownRow) => (row.key === NONE ? t(`none.${by}`) : by === "channel" ? t(`channel.${row.key}`) : (row.label ?? row.key));
+		const name = (row: BreakdownRow) => (row.key === NONE ? t(`none.${by}`) : by === "channel" ? t(`channel.${row.key}`) : row.label!); // only "not recorded" has no label
 		out.push(
 			b.table({
 				columns: [
@@ -186,9 +186,9 @@ async function programmesView(ctx: PluginContext, t: T, s: Settings, editing?: s
 					],
 					rows: progs.map(({ data }) => ({
 						name: data.name,
-						network: NETWORKS[data.network]?.name ?? data.network,
+						network: networkName(data.network),
 						status: isActive(data) ? t("prog.active") : t("prog.paused"),
-						hosts: (data.hosts.length ? data.hosts : (NETWORKS[data.network]?.hosts ?? [])).join(", "),
+						hosts: hostsOf(data).join(", "),
 					})),
 					pageActionId: "noop",
 				})
@@ -400,7 +400,7 @@ async function conversionsView(ctx: PluginContext, t: T, cursor?: string): Promi
 				{ key: "commission", label: t("col.commission") },
 				{ key: "status", label: t("col.status") },
 			],
-			rows: page.items.map(({ data }) => ({ date: when(data.occurredAt), programme: (data.programmeId && names.get(data.programmeId)) || NETWORKS[data.network]?.name || data.network, order: data.externalId, page: data.page ?? "—", commission: money(data.commission, data.currency), status: data.status })),
+			rows: page.items.map(({ data }) => ({ date: when(data.occurredAt), programme: (data.programmeId && names.get(data.programmeId)) || networkName(data.network), order: data.externalId, page: data.page ?? "—", commission: money(data.commission, data.currency), status: data.status })),
 			pageActionId: "conv_page",
 			emptyText: t("conv.empty"),
 			...(page.hasMore && page.cursor ? { nextCursor: page.cursor } : {}),
@@ -428,7 +428,7 @@ async function conversionsView(ctx: PluginContext, t: T, cursor?: string): Promi
 					{ key: "file", label: t("col.file") },
 					{ key: "result", label: t("col.result") },
 				],
-				rows: runs.items.map(({ data }) => ({ date: when(data.at), network: NETWORKS[data.network]?.name ?? data.network, file: data.file ?? data.source, result: `${t("conv.importRow", data as never)}${data.problems.length ? ` · ${data.problems.slice(0, 3).join("; ")}` : ""}` })),
+				rows: runs.items.map(({ data }) => ({ date: when(data.at), network: networkName(data.network), file: data.file ?? data.source, result: `${t("conv.importRow", data as never)}${data.problems.length ? ` · ${data.problems.slice(0, 3).join("; ")}` : ""}` })),
 				pageActionId: "noop",
 			}),
 		);
@@ -512,7 +512,7 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 				case "widget:clicks": {
 					const r = await report(ctx, s, { days: 30 });
 					const total: Earnings = {};
-					for (const p of r.programmes) for (const [c, v] of Object.entries(p.earnings)) ((total[c] ??= { count: 0, commission: 0 }).commission += v.commission);
+					for (const p of r.programmes) for (const [c, v] of Object.entries(p.earnings)) ((total[c] ??= { commission: 0, approved: 0 }).commission += v.commission);
 					return { blocks: [b.stats([{ label: t("widget.clicks"), value: String(r.clicks) }, { label: t("widget.commission"), value: sum(total, "commission") }])] };
 				}
 				case "/programmes":
@@ -605,7 +605,7 @@ export async function handleAdmin(ctx: PluginContext, t: T, s: Settings, i: Inte
 			back = () => networksView(ctx, t);
 			const network = action.slice(8);
 			await setAccount(ctx, network, Object.fromEntries(Object.entries(v).map(([k, x]) => [k, str(x)])), actor);
-			return toast(await networksView(ctx, t), true, t("net.saved", { network: NETWORKS[network]?.name ?? network }));
+			return toast(await networksView(ctx, t), true, t("net.saved", { network: NETWORKS[network]!.name }));
 		}
 		if (action === "pages_filter") return pagesView(ctx, t, str(v.host) || undefined);
 		return home();

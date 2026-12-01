@@ -115,7 +115,8 @@ export const SETTINGS = {
 };
 export type Settings = typeof SETTINGS;
 
-const clamp = (n: number, min: number, max: number, fallback: number) => (Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback);
+/** loadSettings keeps the default for anything that isn't a finite number, so only the range needs checking. */
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.floor(n)));
 /** One line, no control characters: safe in an email subject or header. */
 export const oneLine = (v: string) => v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s{2,}/g, " ").trim();
 const sitePath = (v: string, fallback: string) => {
@@ -146,13 +147,13 @@ export async function settings(ctx: PluginContext): Promise<Settings> {
 	s.confirmPath = sitePath(s.confirmPath, SETTINGS.confirmPath);
 	s.managePath = sitePath(s.managePath, SETTINGS.managePath);
 	s.thanksPath = sitePath(s.thanksPath, SETTINGS.thanksPath);
-	s.batchSize = clamp(s.batchSize, 1, 500, SETTINGS.batchSize);
-	s.softBounceLimit = clamp(s.softBounceLimit, 1, 20, SETTINGS.softBounceLimit);
-	s.pendingDays = clamp(s.pendingDays, 1, 90, SETTINGS.pendingDays);
+	s.batchSize = clamp(s.batchSize, 1, 500);
+	s.softBounceLimit = clamp(s.softBounceLimit, 1, 20);
+	s.pendingDays = clamp(s.pendingDays, 1, 90);
 	// A link can't outlive the signup it confirms.
-	s.confirmDays = Math.min(clamp(s.confirmDays, 1, 30, SETTINGS.confirmDays), s.pendingDays);
-	s.signupsPerIp = clamp(s.signupsPerIp, 1, 1000, SETTINGS.signupsPerIp);
-	s.auditDays = clamp(s.auditDays, 30, 3650, SETTINGS.auditDays);
+	s.confirmDays = Math.min(clamp(s.confirmDays, 1, 30), s.pendingDays);
+	s.signupsPerIp = clamp(s.signupsPerIp, 1, 1000);
+	s.auditDays = clamp(s.auditDays, 30, 3650);
 	s.timeZone = validTimeZone(s.timeZone.trim()) ? s.timeZone.trim() : "UTC";
 	s.confirmSubject = oneLine(s.confirmSubject).slice(0, 200);
 	s.unsubscribeText = oneLine(s.unsubscribeText).slice(0, 200) || SETTINGS.unsubscribeText;

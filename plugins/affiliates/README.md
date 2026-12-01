@@ -169,7 +169,7 @@ Off by default. Turn on **Send a weekly summary and alerts** (`weeklySummary`), 
 - the top five pages and programmes by clicks;
 - alerts: managed links whose destination failed its last health check, programmes ending within 14 days, active programmes (older than `quietDays`) with clicks but no conversions in the last `quietDays` days (default 30), and weekly clicks down by `dropPercent` or more (default 50%) on a week of at least 20 clicks.
 
-It's emailed to each address separately when the site has an email transport (`email:send`); without one, the email is skipped. Either way the summary and each kind of alert go to your webhooks. The `alerts` route (`affiliate_alerts`) shows the summary as it stands, and the Performance screen shows current alerts.
+It's emailed to each address separately when the site has an email transport (`email:send`); without one, the email is skipped. Its subject, text and HTML are a template you can rewrite on the plugin's **Emails** screen (see [Email templates](../../docs/emails.md)). Either way the summary and each kind of alert go to your webhooks. The `alerts` route (`affiliate_alerts`) shows the summary as it stands, and the Performance screen shows current alerts.
 
 ## Reporting currency
 

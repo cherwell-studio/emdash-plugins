@@ -94,6 +94,10 @@ The preference form posts `s` and `k` (from the link), `topics` (checkboxes, plu
 
 Set the paths in settings if yours differ (**Confirm page**, **Preference centre page**); emailed links use them. After signing up, `subscribeFromForm()` redirects to the form's `next` field, else the `thanks` option of `newsletter(ctx, { thanks })`, else the **Thanks page** setting (`thanksPath`, default `/newsletter/thanks`). The `subscribe` route returns that setting as `thanks`, so this costs no extra call. If the signup was refused (a malformed address, a failed Turnstile check), the redirect adds `?error=<CODE>` so the page can say so. Only paths on your own site are followed.
 
+## Email templates
+
+The confirmation email and the frame around every campaign (the footer with your sender name, postal address and the link to change or stop) are templates you can rewrite on the plugin's **Emails** screen, with the layout around them. See [Email templates](../../docs/emails.md). The older `confirmSubject` and `confirmEmail` settings still work; what you save on the Emails screen wins over them.
+
 ## Bounces
 
 Point your provider's webhook (or a small adapter) at `POST /_emdash/api/plugins/newsletter/bounce` with the header `X-Bounce-Secret: <your Bounce webhook secret>` and the body `{ "email": "…", "type": "bounce" | "soft_bounce" | "complaint" }`.

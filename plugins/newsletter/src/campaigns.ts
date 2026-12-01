@@ -2,9 +2,10 @@ import type { StorageCollection } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { z } from "zod";
 
-import { Refusal, audit, budgetOf, emit, id, list } from "@cherwell/emdash-kit";
+import { type RenderedEmail, Refusal, audit, budgetOf, emit, id, list, prepareEmail } from "@cherwell/emdash-kit";
+import { EMAILS } from "./emails";
 import { type Campaign, type Settings, type Subscriber, oneLine, parseSendAt, stores } from "./model";
-import { footer, isSuppressed, manageLink } from "./subscribers";
+import { isSuppressed, manageLink } from "./subscribers";
 
 /**
  * Campaigns. Sending runs from cron, one batch at a time under a single-runner
@@ -52,24 +53,30 @@ export function render(body: string): { text: string; html: string } {
 	return { text, html };
 }
 
-function wrapHtml(content: string, foot: string) {
-	return `<!doctype html><html lang="en"><body style="margin:0;padding:24px;background:#f6f5f2"><div style="max-width:600px;margin:0 auto;background:#fff;padding:32px;font:16px/1.6 Georgia,serif;color:#1d1d1b">${content}<hr style="border:0;border-top:1px solid #ddd;margin:32px 0 16px"><p style="font-size:13px;color:#666">${foot}</p></div></body></html>`;
+/** The campaign template (emails.ts "campaign"), loaded once per batch: two host calls. */
+export type CampaignRender = (vars: Record<string, string>) => RenderedEmail;
+const loaded = new WeakMap<PluginContext, CampaignRender>();
+/** Kept for the rest of the invocation, so the retries after a batch reuse the batch's (retryFailed). */
+export async function campaignTemplate(ctx: PluginContext): Promise<CampaignRender> {
+	const template = (await prepareEmail(ctx, EMAILS, "campaign"))!;
+	loaded.set(ctx, template);
+	return template;
 }
 
 /** One campaign email for one subscriber: the same for a batch, a retry and a test. */
-export function compose(s: Settings, c: Pick<Campaign, "subject" | "body">, manage: string, subjectPrefix = "") {
+export function compose(template: CampaignRender, s: Settings, c: Pick<Campaign, "subject" | "body">, manage: string, subjectPrefix = "") {
 	const { text, html } = render(c.body);
+	const mail = template({ title: c.subject, body: text, bodyHtml: html, sender: s.senderName, postalAddress: s.postalAddress, manage, unsubscribeText: s.unsubscribeText });
 	return {
 		...(s.replyTo ? { replyTo: s.replyTo } : {}),
-		subject: oneLine(`${subjectPrefix}${c.subject}`),
-		text: `${text}${footer(s, manage)}`,
-		html: wrapHtml(html, `${esc(s.senderName)}${s.postalAddress ? `, ${esc(s.postalAddress)}` : ""}<br><a href="${esc(manage)}">${esc(s.unsubscribeText)}</a>`),
+		...mail,
+		subject: oneLine(`${subjectPrefix}${mail.subject}`),
 	};
 }
 
 // ── Lifecycle ──────────────────────────────────────────────────────────────
 
-export async function draft(ctx: PluginContext, input: z.infer<typeof CampaignInput>, actor: string | null, digest = false) {
+export async function draft(ctx: PluginContext, input: z.infer<typeof CampaignInput>, actor: string, digest = false) {
 	const c: Campaign = {
 		subject: input.subject,
 		body: input.body,
@@ -88,7 +95,7 @@ export async function draft(ctx: PluginContext, input: z.infer<typeof CampaignIn
 	};
 	const campaignId = id("cmp");
 	await stores(ctx).campaigns.put(campaignId, c);
-	await audit(ctx, actor ?? "api", "campaign.draft", campaignId, null, { subject: c.subject });
+	await audit(ctx, actor, "campaign.draft", campaignId, null, { subject: c.subject });
 	return campaignId;
 }
 
@@ -169,7 +176,8 @@ export async function sendBatch(ctx: PluginContext, s: Settings): Promise<number
 	// campaign update, the signing key, a webhook (up to four), the lease
 	// release and the webhook delivery run after this (13); each recipient
 	// then costs one email.
-	const size = Math.min(s.batchSize, budget.remaining() - 13);
+	// …and the campaign template (2).
+	const size = Math.min(s.batchSize, budget.remaining() - 15);
 	if (size < 1) {
 		await ctx.kv.delete(LEASE);
 		return 0;
@@ -186,11 +194,12 @@ export async function sendBatch(ctx: PluginContext, s: Settings): Promise<number
 		skipped = page.items.length - todo.length;
 		const now = new Date().toISOString();
 		if (todo.length) await sends.putMany(todo.map((x) => ({ id: `${live.id}:${x.id}`, data: { key: `${live.id}:${x.id}`, campaignId: live.id, subscriberId: x.id, status: "claimed" as const, attempts: 1, at: now } })));
+		const template = await campaignTemplate(ctx);
 		const results: Array<{ id: string; data: { key: string; campaignId: string; subscriberId: string; status: "sent" | "failed"; attempts: number; at: string } }> = [];
 		for (const x of todo) {
 			const manage = await manageLink(ctx, s, { id: x.id, origin: x.data.origin });
 			try {
-				await ctx.email.send({ to: x.data.email, ...compose(s, live.data, manage) });
+				await ctx.email.send({ to: x.data.email, ...compose(template, s, live.data, manage) });
 				sent++;
 				results.push({ id: `${live.id}:${x.id}`, data: { key: `${live.id}:${x.id}`, campaignId: live.id, subscriberId: x.id, status: "sent", attempts: 1, at: now } });
 			} catch {
@@ -227,8 +236,10 @@ export async function retryFailed(ctx: PluginContext, s: Settings) {
 	const today = new Date().toISOString().slice(0, 10);
 	const abandon = (sendId: string) => sends.updateIf(sendId, { where: { status: "failed" }, set: { status: "abandoned" } });
 	let ok = 0;
+	// The campaign template is loaded on the first retry that sends (two more calls).
+	let template: CampaignRender | undefined = loaded.get(ctx);
 	for (const f of failed.items) {
-		if (!budgetOf(ctx).fits(8)) break;
+		if (!budgetOf(ctx).fits(template ? 8 : 10)) break;
 		if (f.data.attempts >= MAX_ATTEMPTS) {
 			await abandon(f.id);
 			continue;
@@ -243,7 +254,7 @@ export async function retryFailed(ctx: PluginContext, s: Settings) {
 		if (!claimed.applied) continue;
 		const manage = await manageLink(ctx, s, { id: f.data.subscriberId, origin: sub.origin });
 		try {
-			await ctx.email.send({ to: sub.email, ...compose(s, c, manage) });
+			await ctx.email.send({ to: sub.email, ...compose((template ??= await campaignTemplate(ctx)), s, c, manage) });
 			await sends.updateIf(f.id, { where: { status: "claimed" }, set: { status: "sent" } });
 			await campaigns.updateIf(f.data.campaignId, { where: {}, delta: { sent: { inc: 1 }, failed: { dec: 1 } } });
 			ok++;

@@ -1,7 +1,8 @@
 import type { PluginContext } from "emdash/plugin";
 import { z } from "zod";
 
-import { type FieldDef, Refusal, allow, audit, budgetOf, emit, honeypot, json, parseCsv, sha256, signValue, token, turnstile, validateFields, verifyValue } from "@cherwell/emdash-kit";
+import { type FieldDef, Refusal, allow, audit, budgetOf, emit, honeypot, json, parseCsv, sendEmail, sha256, signValue, token, turnstile, validateFields, verifyValue } from "@cherwell/emdash-kit";
+import { EMAILS, legacyConfirm } from "./emails";
 import { type Settings, type Subscriber, emailHash, network, originFor, stores, subscriberId, topicsOf } from "./model";
 
 /**
@@ -47,27 +48,11 @@ export async function suppress(ctx: PluginContext, email: string, reason: "unsub
 	await stores(ctx).suppressions.put(`sup_${hash.slice(0, 32)}`, { hash, reason, at: new Date().toISOString() });
 }
 
-function footer(s: Settings, manage: string) {
-	return `\n\n—\n${s.senderName}${s.postalAddress ? `, ${s.postalAddress}` : ""}\n${s.unsubscribeText}: ${manage}\n`;
-}
-
-export const CONFIRM_EMAIL = "Hello{name},\n\nPlease confirm you'd like our newsletter:\n\n{link}\n\nThe link works for {days} days. If you didn't ask for this, ignore this email and you won't hear from us.";
-
 /**
  * A name fit to greet someone with in an email we send to an address anyone can type in: letters, spaces
  * and a little punctuation only, so the signup form can't be used to mail links or messages to strangers.
  */
 const greetable = (name: string | null) => (name && /^[\p{L}\p{M}' .-]{1,60}$/u.test(name) ? name : null);
-
-function confirmationEmail(s: Settings, name: string | null, link: string) {
-	const template = s.confirmEmail.trim() || CONFIRM_EMAIL;
-	const greet = greetable(name);
-	const vars: Record<string, string> = { name: greet ? ` ${greet}` : "", link, days: String(s.confirmDays), sender: s.senderName };
-	let text = template.replace(/\{(name|link|days|sender)\}/g, (_, k: string) => vars[k]!);
-	if (!template.includes("{link}")) text += `\n\n${link}`;
-	const subject = s.confirmSubject ? s.confirmSubject.replace(/\{sender\}/g, s.senderName) : `Please confirm your subscription${s.senderName ? ` to ${s.senderName}` : ""}`;
-	return { subject, text: `${text}\n${s.senderName ? `\n${s.senderName}${s.postalAddress ? `, ${s.postalAddress}` : ""}\n` : ""}` };
-}
 
 /** Public signup. Sends (or re-sends, at most every ten minutes) the confirmation link. */
 export async function subscribe(ctx: PluginContext, s: Settings, raw: unknown, meta: { ip: string | null }) {
@@ -117,10 +102,15 @@ export async function subscribe(ctx: PluginContext, s: Settings, raw: unknown, m
 		origin,
 	};
 	await subscribers.put(id, next);
-	if (ctx.email) {
-		const mail = confirmationEmail(s, next.name, `${origin}${s.confirmPath}?s=${encodeURIComponent(id)}&t=${encodeURIComponent(secret)}`);
-		await ctx.email.send({ to: d.email, ...(s.replyTo ? { replyTo: s.replyTo } : {}), ...mail });
-	}
+	// The "confirm" email (emails.ts), with the older confirmSubject/confirmEmail settings under the Emails screen's.
+	await sendEmail(
+		ctx,
+		EMAILS,
+		"confirm",
+		d.email,
+		{ name: greetable(next.name) ?? "", link: `${origin}${s.confirmPath}?s=${encodeURIComponent(id)}&t=${encodeURIComponent(secret)}`, days: s.confirmDays, sender: s.senderName, postalAddress: s.postalAddress },
+		{ replyTo: s.replyTo || undefined, legacy: legacyConfirm(s) },
+	);
 	return ACCEPTED;
 }
 
@@ -200,7 +190,7 @@ export async function bounce(ctx: PluginContext, s: Settings, input: z.infer<typ
 	const sub = await subscribers.get(id);
 	if (input.type === "soft_bounce" && sub) {
 		const res = await subscribers.updateIf(id, { where: {}, delta: { softBounces: { inc: 1 } } });
-		if (!res.applied || (res.data?.softBounces ?? 0) < s.softBounceLimit) return;
+		if (!res.applied || res.data.softBounces < s.softBounceLimit) return;
 	}
 	await suppress(ctx, input.email, input.type === "complaint" ? "complaint" : "bounce");
 	if (sub) await subscribers.updateIf(id, { where: {}, set: { status: "unsubscribed", unsubscribedAt: new Date().toISOString(), confirmHash: null } });
@@ -264,7 +254,7 @@ export async function continueImport(ctx: PluginContext, s: Settings, actor: str
 	const left = (await ctx.kv.get<Array<Record<string, string>>>("import:left")) ?? [];
 	if (!left.length) return null;
 	const cols = Object.keys(left[0]!);
-	const csv = [cols.join(","), ...left.map((r) => cols.map((c) => `"${(r[c] ?? "").replace(/"/g, '""')}"`).join(","))].join("\n");
+	const csv = [cols.join(","), ...left.map((r) => cols.map((c) => `"${r[c]!.replace(/"/g, '""')}"`).join(","))].join("\n");
 	return importCsv(ctx, s, csv, actor);
 }
 
@@ -304,4 +294,4 @@ export async function prunePending(ctx: PluginContext, s: Settings, rounds = 5) 
 	return removed;
 }
 
-export { API, footer };
+export { API };

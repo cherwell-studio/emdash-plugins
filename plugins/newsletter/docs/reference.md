@@ -81,6 +81,7 @@ Plugin-owned collections (EmDash plugin storage), with their indexes.
 | `/subscribers` | Subscribers | Newsletter |
 | `/digest` | Digest | Newsletter |
 | `/privacy` | Data requests | Newsletter |
+| `/emails` | Emails | Newsletter |
 | `/webhooks` | Webhooks | Newsletter |
 | `/audit` | Audit trail | Newsletter |
 

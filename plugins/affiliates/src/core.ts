@@ -9,7 +9,7 @@ import { type ReportOptions, buildReport, bumpConversions, bumpDay, ROLLUP_VERSI
 import { MAX_COUNTRIES, VARIANT_KEYS, countryOf, pickTarget, tagsOf } from "./routing";
 import { type SourceHint, parseSourceHosts, sourceOf } from "./source";
 import { CONNECTORS, ConnectorError } from "./connectors";
-import { NETWORKS, SettingsError, buildLink, canMove, currencyOf, parseWhen, pick, statusOf, toMinor, validHost } from "./networks";
+import { NETWORKS, SettingsError, buildLink, canMove, currencyOf, hostsOf, parseWhen, pick, statusOf, toMinor, validHost } from "./networks";
 
 // ── Accounts ───────────────────────────────────────────────────────────────
 
@@ -49,7 +49,7 @@ export type ProgrammeInput = z.infer<typeof ProgrammeInput>;
 /** Check settings by building a sample link, so a missing id is refused at the form, not at the first click. */
 async function check(ctx: PluginContext, p: Programme) {
 	if (p.status !== "active") return;
-	const hosts = p.hosts.length ? p.hosts : (NETWORKS[p.network]?.hosts ?? []);
+	const hosts = hostsOf(p);
 	if (!hosts.length && p.network !== "tracked") throw new Refusal("HOSTS_REQUIRED");
 	for (const h of hosts) if (!validHost(h)) throw new Refusal("HOST_INVALID");
 	try {
@@ -127,7 +127,6 @@ export type LinkUpdateInput = z.infer<typeof LinkUpdateInput>;
 export const linkId = (slug: string) => `lnk_${slug}`;
 
 const hostIn = (host: string, hosts: string[]) => hosts.some((h) => host === h || host.endsWith(`.${h}`));
-const hostsOf = (p: Programme) => (p.hosts.length ? p.hosts : (NETWORKS[p.network]?.hosts ?? []));
 
 /**
  * A geo or split-test destination: http(s) only. It's tracked through the link's own programme when on its
@@ -145,7 +144,7 @@ function targetOf(progs: Array<{ id: string; data: Programme }>, own: { id: stri
 	if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) throw new Refusal("DESTINATION_INVALID");
 	const host = u.hostname.toLowerCase().replace(/^www\./, "");
 	if (own.data.network === "tracked" || hostIn(host, hostsOf(own.data))) return { url: u.toString(), programmeId: own.id };
-	const match = programmeForHost(publicProgrammes(progs, true).map((p) => ({ ...p, active: true })), host);
+	const match = programmeForHost(publicProgrammes(progs).map((p) => ({ ...p, active: true })), host);
 	if (match) return { url: u.toString(), programmeId: match.id };
 	if (!untracked) throw new Refusal("DESTINATION_NOT_MERCHANT");
 	return { url: u.toString(), programmeId: null };
@@ -189,15 +188,14 @@ export async function createLink(ctx: PluginContext, input: z.infer<typeof LinkI
 	let programme = input.programmeId ? progs.find((p) => p.id === input.programmeId) : undefined;
 	if (!programme) {
 		const host = dest.hostname.toLowerCase().replace(/^www\./, "");
-		const match = programmeForHost(publicProgrammes(progs, true), host);
+		const match = programmeForHost(publicProgrammes(progs), host);
 		programme = match ? progs.find((p) => p.id === match.id) : undefined;
 	}
 	if (!programme) throw new Refusal("NO_PROGRAMME");
 	// The destination must be on the programme's hosts, unless it's a network-built tracked link.
 	if (programme.data.network !== "tracked") {
-		const hosts = programme.data.hosts.length ? programme.data.hosts : (NETWORKS[programme.data.network]?.hosts ?? []);
 		const host = dest.hostname.toLowerCase().replace(/^www\./, "");
-		if (!hosts.some((h) => host === h || host.endsWith(`.${h}`))) throw new Refusal("DESTINATION_NOT_MERCHANT");
+		if (!hostIn(host, hostsOf(programme.data))) throw new Refusal("DESTINATION_NOT_MERCHANT");
 	}
 	const slug = input.slug || `${(input.name || dest.hostname.replace(/^www\./, "")).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "link"}-${crypto.randomUUID().slice(0, 4)}`;
 	if (!SLUG.test(slug) || slug === "u") throw new Refusal("SLUG_INVALID");
@@ -281,11 +279,10 @@ export async function retireLink(ctx: PluginContext, slug: string, actor: string
 
 // ── Public config (one cached KV document) ─────────────────────────────────
 
-function publicProgrammes(progs: Array<{ id: string; data: Programme }>, includeInactive = false) {
+/** Every programme, paused and ended ones too (marked inactive), so a link to one is still recognised. */
+function publicProgrammes(progs: Array<{ id: string; data: Programme }>) {
 	const today = day();
-	return progs
-		.filter((p) => includeInactive || isActive(p.data, today))
-		.map((p) => ({ id: p.id, name: p.data.name, network: p.data.network, hosts: p.data.hosts.length ? p.data.hosts : (NETWORKS[p.data.network]?.hosts ?? []), autoLink: p.data.autoLink, active: isActive(p.data, today) }));
+	return progs.map((p) => ({ id: p.id, name: p.data.name, network: p.data.network, hosts: hostsOf(p.data), autoLink: p.data.autoLink, active: isActive(p.data, today) }));
 }
 
 async function invalidate(ctx: PluginContext) {
@@ -297,7 +294,7 @@ export async function publicConfig(ctx: PluginContext, s: Settings): Promise<Pub
 	// Rebuilt daily too, so programme start and end dates take effect.
 	if (cached && cached.day === day()) return cached;
 	const [progs, links] = await Promise.all([allProgrammes(ctx), stores(ctx).links.query({ where: { retiredAt: null }, orderBy: { createdAt: "desc" }, limit: 100 })]);
-	const config = { programmes: publicProgrammes(progs, true), links: links.items.map((l) => ({ slug: l.data.slug, programmeId: l.data.programmeId, destination: l.data.destination })), prefix: s.prefix, disclosure: s.disclosure, day: day() };
+	const config = { programmes: publicProgrammes(progs), links: links.items.map((l) => ({ slug: l.data.slug, programmeId: l.data.programmeId, destination: l.data.destination })), prefix: s.prefix, disclosure: s.disclosure, day: day() };
 	await ctx.kv.set("config", config);
 	return config;
 }
@@ -361,7 +358,8 @@ export async function resolveClick(ctx: PluginContext, s: Settings, input: { slu
 			tags = link.tags?.length ? link.tags : null;
 		}
 	} else {
-		const to = input.to ?? "";
+		// The route answers NOT_FOUND itself when neither is given.
+		const to = input.to!;
 		const host = hostOf(to);
 		if (!host || !/^https?:\/\//i.test(to)) throw new Refusal("NOT_FOUND");
 		const p = programmeForHost(config.programmes, host, true);
@@ -511,7 +509,7 @@ export async function workImport(ctx: PluginContext, s: Settings) {
 		const row = q.rows.shift()!;
 		const r = await upsertConversion(ctx, s, q.network, row, q.runId);
 		if (r.outcome === "refused") {
-			if (q.run.problems.length < 50) q.run.problems.push(r.problem ?? "unreadable row");
+			if (q.run.problems.length < 50) q.run.problems.push(r.problem!);
 			continue;
 		}
 		q.run[r.outcome]++;
@@ -553,7 +551,7 @@ export async function runSync(ctx: PluginContext, s: Settings & Record<string, u
 	await ctx.kv.set("sync:due", due.slice(1));
 	// Whole minutes, so a retried sync asks for the same window.
 	const to = new Date(Math.floor(Date.now() / 60_000) * 60_000);
-	const from = new Date(to.getTime() - Number(s.syncDays || 30) * 86_400_000);
+	const from = new Date(to.getTime() - s.syncDays * 86_400_000);
 	let state: SyncState;
 	try {
 		const { rows, problems } = await c.fetch(ctx, await account(ctx, network), String(s[c.secret]), from, to);
@@ -619,7 +617,7 @@ export async function pagesLinking(ctx: PluginContext, host?: string) {
 	const want = (host ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 	const out: Array<{ entry: string; programme: string; url: string }> = [];
 	for (const r of rows) {
-		for (const f of (r.value as Array<{ programme: string; url: string }>) ?? []) {
+		for (const f of r.value as Array<{ programme: string; url: string }>) {
 			const h = hostOf(f.url);
 			if (!want || (h && (h === want || h.endsWith(`.${want}`)))) out.push({ entry: r.key.slice(5), ...f });
 		}

@@ -185,7 +185,8 @@ export const SETTINGS = {
 };
 export type Settings = typeof SETTINGS;
 
-const clamp = (n: number, min: number, max: number, fallback: number) => (Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback);
+/** The kit's loader keeps a stored value that isn't a finite number at its default, so `n` is always one. */
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(n)));
 
 /** Settings with defaults, held to the ranges the manifest declares (a value stored through the API isn't checked). */
 export async function settings(ctx: PluginContext): Promise<Settings> {
@@ -196,15 +197,15 @@ export async function settings(ctx: PluginContext): Promise<Settings> {
 		...s,
 		prefix: /^\/?[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*\/?$/.test(prefix) ? `/${prefix.replace(/^\/|\/$/g, "")}/` : SETTINGS.prefix,
 		currency: /^[A-Z]{3}$/.test(currency) ? currency : SETTINGS.currency,
-		clickDays: clamp(s.clickDays, 30, 800, SETTINGS.clickDays),
-		auditDays: clamp(s.auditDays, 30, 3650, SETTINGS.auditDays),
-		syncDays: clamp(s.syncDays, 1, 90, SETTINGS.syncDays),
-		healthDays: clamp(s.healthDays, 1, 90, SETTINGS.healthDays),
-		deliveryDays: clamp(s.deliveryDays, 1, 365, SETTINGS.deliveryDays),
+		clickDays: clamp(s.clickDays, 30, 800),
+		auditDays: clamp(s.auditDays, 30, 3650),
+		syncDays: clamp(s.syncDays, 1, 90),
+		healthDays: clamp(s.healthDays, 1, 90),
+		deliveryDays: clamp(s.deliveryDays, 1, 365),
 		dateOrder: s.dateOrder === "dmy" ? "dmy" : "mdy",
 		summaryDay: WEEKDAYS.includes(String(s.summaryDay)) ? String(s.summaryDay) : SETTINGS.summaryDay,
-		quietDays: clamp(s.quietDays, 7, 180, SETTINGS.quietDays),
-		dropPercent: clamp(s.dropPercent, 10, 95, SETTINGS.dropPercent),
+		quietDays: clamp(s.quietDays, 7, 180),
+		dropPercent: clamp(s.dropPercent, 10, 95),
 		reportCurrency: /^[A-Z]{3}$/.test(String(s.reportCurrency).trim().toUpperCase()) ? String(s.reportCurrency).trim().toUpperCase() : "",
 		ratesDate: /^\d{4}-\d{2}-\d{2}$/.test(String(s.ratesDate).trim()) ? String(s.ratesDate).trim() : "",
 	};

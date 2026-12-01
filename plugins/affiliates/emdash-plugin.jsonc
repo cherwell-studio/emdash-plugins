@@ -58,6 +58,7 @@
 			{ "path": "/networks", "label": "Networks", "icon": "plugs-connected", "group": "Affiliates" },
 			{ "path": "/pages", "label": "Pages linking", "icon": "files", "group": "Affiliates" },
 			{ "path": "/opportunities", "label": "Opportunities", "icon": "lightbulb", "group": "Affiliates" },
+			{ "path": "/emails", "label": "Emails", "icon": "envelope", "group": "Affiliates" },
 			{ "path": "/webhooks", "label": "Webhooks", "icon": "plugs", "group": "Affiliates" },
 			{ "path": "/audit", "label": "Audit trail", "icon": "clock-counter-clockwise", "group": "Affiliates" }
 		],

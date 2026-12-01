@@ -70,7 +70,8 @@ export function bucketOf(click: string): number {
 export function variantFor(click: string, variants: Variant[]): Variant {
 	const total = variants.reduce((n, v) => n + Math.max(1, v.weight), 0);
 	let x = bucketOf(click) % total;
-	for (const v of variants) {
+	// x is below the total, so it falls within some arm by the last one.
+	for (const v of variants.slice(0, -1)) {
 		x -= Math.max(1, v.weight);
 		if (x < 0) return v;
 	}

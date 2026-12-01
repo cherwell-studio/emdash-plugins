@@ -47,8 +47,9 @@ export async function panelView(ctx: PluginContext, t: T, s: Settings, entry: Pa
 
 	const status = (href: string): { programme: string; state: string } => {
 		const d = m.decorate(href);
-		if (d.isAffiliate) return { programme: d.programme ?? "—", state: t("panel.live") };
-		const host = hostOf(href) ?? "";
+		if (d.isAffiliate) return { programme: d.programme!, state: t("panel.live") };
+		// Outbound links all have a host.
+		const host = hostOf(href)!;
 		const known = programmeForHost(any, host);
 		const full = known ? byId.get(known.id) : undefined;
 		if (known && full) return { programme: known.name, state: isActive(full) ? t("panel.managedOnly") : full.status === "paused" ? t("panel.paused") : t("panel.notRunning") };

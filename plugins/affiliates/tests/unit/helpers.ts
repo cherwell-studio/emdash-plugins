@@ -10,7 +10,7 @@ export const dir = new URL("../..", import.meta.url).pathname;
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response> | Response;
 
-export async function setup(settings: Record<string, unknown> = {}, opts: { fetch?: Fetch; content?: Record<string, Array<Record<string, unknown> & { id: string }>>; publicUrls?: Record<string, string>; schema?: boolean; email?: boolean } = {}) {
+export async function setup(settings: Record<string, unknown> = {}, opts: { fetch?: Fetch; content?: Record<string, Array<Record<string, unknown> & { id: string }>>; publicUrls?: Record<string, string>; schema?: boolean; email?: boolean; site?: { name?: string; url?: string } } = {}) {
 	const t = createTestContext({ dir, settings: { serverKey: KEY, postbackSecret: POSTBACK, webhookSecret: "whsec_test", ...settings }, ...opts });
 	await runHook(t, plugin, "plugin:activate");
 	t.calls.reset();

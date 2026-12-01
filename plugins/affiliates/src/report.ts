@@ -3,7 +3,7 @@ import type { PluginContext } from "emdash/plugin";
 import { budgetOf, signLink, toCsv } from "@cherwell/emdash-kit";
 import { type Rates, convert } from "./currency";
 import { type Click, type Conversion, type Programme, day, stores } from "./model";
-import { NETWORKS } from "./networks";
+import { networkName } from "./networks";
 import { servedLabel } from "./routing";
 import type { Utm } from "./source";
 
@@ -382,11 +382,11 @@ export async function buildReport(ctx: PluginContext, input: ReportOptions, prog
 	const networkOf = new Map(progs.map((p) => [p.id, p.data.network]));
 	const now = totalsFor(period, dayRows, convRows, networkOf);
 	const before = totalsFor(prev, dayRows, convRows, networkOf);
-	const top = Math.min(100, Math.max(1, Math.floor(input.top ?? 20) || 20));
+	const top = input.top ?? 20;
 	const label = (dim: Dim, key: string): string | null => {
 		if (key === NONE) return null;
 		if (dim === "programme") return names.get(key) ?? key;
-		if (dim === "network") return NETWORKS[key]?.name ?? key;
+		if (dim === "network") return networkName(key);
 		if (dim === "link") return `${prefix}${key.replace(/^lnk_/, "")}`;
 		if (dim === "target") {
 			const at = key.indexOf(":");
