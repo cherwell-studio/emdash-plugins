@@ -1,6 +1,6 @@
 {
 	"name": "@cherwell/emdash-plausible",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Plausible Analytics for EmDash: the tracking script served from your own domain, and visitor reports in the admin.",
 	"keywords": [
 		"emdash",

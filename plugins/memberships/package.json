@@ -1,6 +1,6 @@
 {
 	"name": "@cherwell/emdash-memberships",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Membership terms, renewal reminders and lapses for organisations and people held in the Cherwell CRM plugin for EmDash.",
 	"keywords": [
 		"emdash",

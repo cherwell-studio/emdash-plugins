@@ -1,6 +1,6 @@
 {
 	"name": "@cherwell/emdash-shortlinks",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Short, trackable links and QR codes for EmDash, with campaign reports and no tracking cookies.",
 	"keywords": [
 		"emdash",
