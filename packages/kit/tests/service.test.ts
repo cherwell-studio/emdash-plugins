@@ -14,7 +14,7 @@ describe("pluginService", () => {
 		expect(await crm<{ person: { id: string } }>("person", { email: "a@b.co" })).toEqual({ person: { id: "per_1" } });
 		expect(seen[0]!.url).toBe("https://example.com/_emdash/api/plugins/crm/service/person");
 		expect(seen[0]!.init?.method).toBe("POST");
-		expect((seen[0]!.init?.headers as Record<string, string>)[SERVICE_KEY_HEADER]).toBe("k1");
+		expect((seen[0]!.init!.headers as Record<string, string>)[SERVICE_KEY_HEADER]).toBe("k1");
 		expect(JSON.parse(String(seen[0]!.init?.body))).toEqual({ email: "a@b.co" });
 		expect(t.calls.log).toEqual(["http.fetch"]);
 	});

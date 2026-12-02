@@ -26,6 +26,6 @@ body:
     id: what
     attributes:
       label: What happened, and what you expected
-      description: Include the error code from the response (for example `{ "ok": false, "error": "..." }`) and steps to reproduce.
+      description: 'Include the error code from the response (for example `{ "ok": false, "error": "..." }`) and steps to reproduce.'
     validations:
       required: true

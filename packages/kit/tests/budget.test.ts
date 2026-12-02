@@ -74,6 +74,7 @@ describe("budgeted", () => {
 		expect([...ctx.kv]).toEqual([["a", 1]]);
 		expect(ctx.kv.size).toBe(1);
 		expect(Object.prototype.toString.call(ctx.kv)).toBe("[object Map]");
+		// biome-ignore lint/suspicious/noPrototypeBuiltins: the point is calling an Object.prototype method through the budget proxy.
 		expect(ctx.kv.hasOwnProperty("lookup")).toBe(true);
 		expect(String(ctx.kv[Symbol.toStringTag])).toBe("Map");
 		expect(budgetOf(ctx).used).toBe(0);

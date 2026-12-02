@@ -29,7 +29,11 @@
 			"types": "./dist/index.d.mts",
 			"import": "./dist/index.mjs"
 		},
-		"./sandbox": "./dist/plugin.mjs"
+		"./sandbox": "./dist/plugin.mjs",
+		"./testing": {
+			"types": "./dist/helpers/testing.d.ts",
+			"import": "./dist/helpers/testing.js"
+		}
 	},
 	"files": [
 		"dist",
@@ -42,7 +46,7 @@
 		"llms.txt"
 	],
 	"scripts": {
-		"build": "emdash-plugin build",
+		"build": "emdash-plugin build && tsdown",
 		"dev": "emdash-plugin dev",
 		"validate": "emdash-plugin validate",
 		"typecheck": "tsc --noEmit",

@@ -18,7 +18,7 @@ describe("Awin", () => {
 		const urls: string[] = [];
 		const fetch: Fetch = (url, init) => {
 			urls.push(url);
-			expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer awin-token");
+			expect((init!.headers as Record<string, string>).Authorization).toBe("Bearer awin-token");
 			return json([awinTxn(1), awinTxn(2, { commissionAmount: { amount: 7.5, currency: "EUR" } }), awinTxn("", {}), { id: 3 }]);
 		};
 		const t = await setup({ awinApiToken: "awin-token", syncDays: 7 }, { fetch });
@@ -84,7 +84,7 @@ describe("Impact", () => {
 		const urls: string[] = [];
 		const { t } = await impact((url, init) => {
 			urls.push(url);
-			expect((init?.headers as Record<string, string>).Authorization).toBe(`Basic ${btoa("IRabc:imp-token")}`);
+			expect((init!.headers as Record<string, string>).Authorization).toBe(`Basic ${btoa("IRabc:imp-token")}`);
 			return urls.length === 1 ? json({ Actions: [action("A1"), action("A2", { Payout: null })], "@nextpageuri": "/Mediapartners/IRabc/Actions?Page=2" }) : json({ Actions: [action("A3", { State: "REVERSED", Payout: "-4.00" })], "@nextpageuri": "" });
 		});
 		await syncAll(t);
@@ -130,7 +130,7 @@ describe("Tiqets", () => {
 		const urls: string[] = [];
 		const t = await tiqets((url, init) => {
 			urls.push(url);
-			expect((init?.headers as Record<string, string>).Authorization).toBe("Token tq-token");
+			expect((init!.headers as Record<string, string>).Authorization).toBe("Token tq-token");
 			if (url.includes("/orders")) return json({ orders: [order("O1"), order("O2", { visit_date: "2999-01-01" }), order("")], pagination: { total: 3 } });
 			return json({ orders: [order("O1", { refunded_at: "2026-11-03T09:00:00Z" })], pagination: { total: 1 } });
 		});

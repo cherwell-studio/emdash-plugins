@@ -48,7 +48,11 @@ export const PersonQuery = z.union([z.object({ email, withOrgs: z.boolean().opti
 
 export async function person(ctx: PluginContext, s: Settings, q: z.infer<typeof PersonQuery>) {
 	const found = "email" in q ? await personByEmail(ctx, q.email) : await stores(ctx).people.get(q.id).then((data) => (data ? { id: q.id, data } : null));
-	if (!found) return { person: null, links: [] };
+	// Both ways out are explicit: V8's coverage miscounts an early return with no else when test files are merged.
+	return found ? withLinks(ctx, s, q, found) : { person: null, links: [] };
+}
+
+async function withLinks(ctx: PluginContext, s: Settings, q: z.infer<typeof PersonQuery>, found: { id: string; data: { name: string; email: string } }) {
 	const links = await currentLinks(ctx, { personId: found.id });
 	const orgs = await stores(ctx).orgs.getMany(links.map((l) => l.data.orgId));
 	return {

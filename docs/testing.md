@@ -30,10 +30,10 @@ const t = createTestContext({ dir, settings: { crmKey: "k" }, fetch: (url, init)
 
 ## The fake CRM
 
-`@cherwell/emdash-testing/crm` answers the CRM's service routes ([crm-service.md](crm-service.md)) from memory, with the same key header, answer shape and refusals, so a plugin built on the CRM can be tested without it:
+`@cherwell/emdash-crm/testing` answers the CRM's service routes ([crm-service.md](crm-service.md)) from memory, with the same key header, answer shape and refusals, so a plugin built on the CRM can be tested without it. It lives in the CRM's own package, beside the service it imitates, and a contract test there (`plugins/crm/tests/unit/fake-contract.test.ts`) runs the same calls against both and requires the same answers, so it can't drift from the real API:
 
 ```ts
-import { CRM_KEY, fakeCrm } from "@cherwell/emdash-testing/crm";
+import { CRM_KEY, fakeCrm } from "@cherwell/emdash-crm/testing";
 
 const crm = fakeCrm();
 const t = createTestContext({ dir, settings: { crmKey: CRM_KEY }, fetch: crm.fetch });

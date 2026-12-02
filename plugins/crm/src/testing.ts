@@ -6,7 +6,7 @@
  * key header, the same `{ data: { ok, ... } }` answers and the same refusals
  * (SERVICE_KEY, NOT_FOUND, ENTRY_TAKEN, LAST_OWNER, ROLE_UNKNOWN, ALREADY_MEMBER).
  *
- *   import { fakeCrm } from "@cherwell/emdash-testing/crm";
+ *   import { fakeCrm } from "@cherwell/emdash-crm/testing";
  */
 
 export const CRM_KEY = "crm-service-key-0123456789";

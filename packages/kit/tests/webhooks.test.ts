@@ -182,7 +182,7 @@ describe("deliverDue", () => {
 	});
 
 	it("backs off on failure (1, 5, 30… minutes), then gives up after eight attempts", async () => {
-		let status = 500;
+		const status = 500;
 		const t = setup(() => new Response("no", { status }));
 		await addEndpoint(t.ctx, { url: "https://a.example", events: ["*"] });
 		await emit(t.ctx, "e", {});

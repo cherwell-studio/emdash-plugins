@@ -71,7 +71,7 @@ describe("plausibleProxy: events", () => {
 			}),
 		);
 		expect(res.headers.get("x-plausible-dropped")).toBe("1");
-		const sent = go.mock.calls[0]![1]?.headers as Record<string, string>;
+		const sent = go.mock.calls[0]![1]!.headers as Record<string, string>;
 		expect(sent).toMatchObject({ referer: "https://example.com/walks/", origin: "https://example.com", "accept-language": "en-GB", "sec-ch-ua-mobile": "?0", "sec-fetch-site": "same-origin", "x-forwarded-for": "203.0.113.9" });
 		expect(Object.keys(sent)).not.toContain("cookie");
 		expect(Object.keys(sent)).not.toContain("authorization");
@@ -93,9 +93,9 @@ describe("plausibleProxy: events", () => {
 		);
 		expect(go.mock.calls[0]![1]?.headers).toEqual({ "content-type": "text/plain;charset=UTF-8", "x-forwarded-for": "198.51.100.2" });
 		await POST(context("api/event", { method: "POST", body: "{}", headers: { "x-real-ip": "192.0.2.4" } }));
-		expect((go.mock.calls[1]![1]?.headers as Record<string, string>)["x-forwarded-for"]).toBe("192.0.2.4");
+		expect((go.mock.calls[1]![1]!.headers as Record<string, string>)["x-forwarded-for"]).toBe("192.0.2.4");
 		await POST(context("api/event", { method: "POST", body: "{}" }));
-		expect((go.mock.calls[2]![1]?.headers as Record<string, string>)["x-forwarded-for"]).toBeUndefined();
+		expect((go.mock.calls[2]![1]!.headers as Record<string, string>)["x-forwarded-for"]).toBeUndefined();
 	});
 
 	it("refuses other paths, empty or oversized bodies, and reports upstream failures", async () => {
@@ -138,6 +138,6 @@ describe("plausibleProxy: defaults", () => {
 		expect(request.headers.get("content-type")).toBeNull();
 		const res = await plausibleProxy({ fetch: go as never }).POST({ params: { path: "api/event" }, request } as never);
 		expect(res.status).toBe(202);
-		expect((go.mock.calls[0]![1]?.headers as Record<string, string>)["content-type"]).toBe("application/json");
+		expect((go.mock.calls[0]![1]!.headers as Record<string, string>)["content-type"]).toBe("application/json");
 	});
 });

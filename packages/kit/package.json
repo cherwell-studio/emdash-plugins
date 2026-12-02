@@ -7,7 +7,8 @@
 	"scripts": {
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
-		"coverage": "vitest run --coverage"
+		"coverage": "vitest run --coverage",
+		"build": "tsdown"
 	},
 	"devDependencies": {
 		"@cherwell/emdash-testing": "workspace:*",
@@ -15,6 +16,7 @@
 		"@types/node": "catalog:",
 		"@vitest/coverage-v8": "catalog:",
 		"emdash": "catalog:",
+		"tsdown": "catalog:",
 		"typescript": "catalog:",
 		"vitest": "catalog:",
 		"zod": "catalog:"
@@ -28,10 +30,16 @@
 		"directory": "packages/kit"
 	},
 	"files": [
-		"src"
+		"dist"
 	],
 	"publishConfig": {
-		"access": "public"
+		"access": "public",
+		"exports": {
+			".": {
+				"types": "./dist/index.d.ts",
+				"import": "./dist/index.js"
+			}
+		}
 	},
 	"sideEffects": false,
 	"peerDependencies": {
