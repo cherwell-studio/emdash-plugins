@@ -1,4 +1,4 @@
-import { createTestContext, readManifest } from "@cherwell/emdash-testing";
+import { createTestContext, readManifest } from "@cherwell/emdash-kit/testing";
 import { describe, expect, it } from "vitest";
 
 import { SETTINGS, settings } from "../../src/model";

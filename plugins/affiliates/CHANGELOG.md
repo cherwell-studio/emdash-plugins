@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.0.0
+## 0.1.0
 
-A rewrite of the 0.1 prototype.
+First release.
 
 - **Networks:** Awin, Impact, CJ, Partnerize, Booking.com, GetYourGuide, Viator, Tiqets, direct deals and network-built tracked links. Settings are checked when a programme is saved.
 - **Links:**
@@ -26,3 +26,13 @@ A rewrite of the 0.1 prototype.
   - signed webhooks
   - audit trail
   - call-budget safe in a Cloudflare sandbox
+- **Tracking and reports:**
+  - placements and cookie-free traffic channels
+  - conversion rate, EPC and period comparison, broken down by programme, page, placement, channel, link and campaign
+  - signed CSV exports
+- **Link tools:**
+  - opportunities: merchants your content links to that no programme tracks
+  - per-country destinations, split tests and tags on managed links
+  - an editor panel for each entry
+- **Weekly summary and alerts** by email and webhook, and a reporting currency with manual exchange rates.
+- **Emails** are templates a site can rewrite on its Emails screen.

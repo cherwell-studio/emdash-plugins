@@ -52,7 +52,7 @@ EmDash gives each plugin its own storage and no way to call another plugin. So a
 Each plugin has two test projects:
 
 - **sandbox** (`tests/*.test.ts`): `@emdash-cms/plugin-test` builds the plugin and runs it through Worker Loader, EmDash's production sandbox wrapper and the host bridge, on workerd. Tests call routes, hooks and crons through the sandbox boundary, as EmDash would. Every test fails if any invocation went over the call budget. These are the source of truth for host behaviour.
-- **unit** (`tests/unit/**`): the plugin's source imported directly in Node, run against `@cherwell/emdash-testing`, an in-memory `PluginContext` that follows the host's rules where they matter (storage refuses queries on fields the manifest doesn't index, cursor paging, revisions, guarded updates) and counts host calls. These are fast and are what coverage measures.
+- **unit** (`tests/unit/**`): the plugin's source imported directly in Node, run against `@cherwell/emdash-kit/testing`, an in-memory `PluginContext` that follows the host's rules where they matter (storage refuses queries on fields the manifest doesn't index, cursor paging, revisions, guarded updates) and counts host calls. These are fast and are what coverage measures.
 
 `pnpm coverage` runs the unit projects with coverage. CI fails a package that drops below **100% of lines, statements, functions or branches**. Code that can never run is deleted, not covered with ignore comments. `packages/testing` has its own tests that pin the in-memory context to the host's behaviour.
 

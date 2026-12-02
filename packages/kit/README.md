@@ -8,6 +8,8 @@ It's a library, not a plugin. A plugin bundles it at build time, so it is never 
 pnpm add -D @cherwell/emdash-kit
 ```
 
+For unit tests, `@cherwell/emdash-kit/testing` is an in-memory `PluginContext` that follows the host's storage, KV, settings, email and HTTP rules and counts host calls. See [testing](https://github.com/cherwell-studio/emdash-plugins/blob/main/docs/testing.md).
+
 Read [the kit guide](https://github.com/cherwell-studio/emdash-plugins/blob/main/docs/kit.md) for each module, and [email templates](https://github.com/cherwell-studio/emdash-plugins/blob/main/docs/emails.md) for the Emails screen.
 
 MIT licensed.

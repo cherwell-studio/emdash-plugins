@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { StorageQueryError, callRoute, createTestContext, matches, runHook } from "../src/index";
+import { StorageQueryError, callRoute, createTestContext, matches, runHook } from "../../src/testing";
 
 const decl = { items: { indexes: ["status", "rank", "name", ["status", "rank"]], uniqueIndexes: ["code"] } };
 const setup = () => createTestContext({ storage: decl, settings: { a: 1 } });
@@ -201,7 +201,7 @@ describe("kv, settings, email, http, content, cron", () => {
 	});
 
 	it("reads storage from a manifest", () => {
-		const t = createTestContext({ dir: new URL("../../../plugins/shortlinks", import.meta.url).pathname });
+		const t = createTestContext({ dir: new URL("../../../../plugins/shortlinks", import.meta.url).pathname });
 		expect(Object.keys(t.storage)).toContain("links");
 		expect(t.ctx.plugin.id).toBe("shortlinks");
 	});

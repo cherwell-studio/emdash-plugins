@@ -3,7 +3,7 @@
  * and routes take, through the same routes, hooks and exported functions the other tests use.
  */
 import { budgeted } from "@cherwell/emdash-kit";
-import { callRoute } from "@cherwell/emdash-testing";
+import { callRoute } from "@cherwell/emdash-kit/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EDITOR, POSTBACK, action, admin, api, awin, click, clickRef, cron, json, noOverrun, page, plugin, postback, setup, submit, text } from "./helpers";

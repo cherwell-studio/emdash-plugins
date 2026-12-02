@@ -1,4 +1,4 @@
-import { ADMIN, type TestContext, callRoute, createTestContext, runHook } from "@cherwell/emdash-testing";
+import { ADMIN, type TestContext, callRoute, createTestContext, runHook } from "@cherwell/emdash-kit/testing";
 
 import plugin from "../../src/plugin";
 import { forgetSettings } from "../../src/settings";

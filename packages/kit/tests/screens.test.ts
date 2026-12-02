@@ -6,7 +6,7 @@ import { budgeted } from "../src/budget";
 import { translator, when } from "../src/i18n";
 import { ADMIN_ROLE, auditScreen, kitInteraction, kitStrings, webhooksScreen } from "../src/screens";
 import { addEndpoint, deliverDue, emit } from "../src/webhooks";
-import { ADMIN, EDITOR } from "@cherwell/emdash-testing";
+import { ADMIN, EDITOR } from "@cherwell/emdash-kit/testing";
 
 import { expectNoOverrun, kitContext } from "./helpers";
 

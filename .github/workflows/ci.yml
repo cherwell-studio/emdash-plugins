@@ -31,8 +31,9 @@ jobs:
   changeset:
     name: Changeset
     # A pull request that changes a package says how in a changeset (`pnpm changeset`, or `pnpm changeset --empty`
-    # for a change no user will notice), so the release notes and versions are never forgotten.
-    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
+    # for a change no user will notice), so the release notes and versions are never forgotten. A pull request that
+    # sets versions and changelogs by hand (a first release) takes the `no changeset` label instead.
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/') && !contains(github.event.pull_request.labels.*.name, 'no changeset')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

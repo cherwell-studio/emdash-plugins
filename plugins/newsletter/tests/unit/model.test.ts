@@ -1,4 +1,4 @@
-import { createTestContext } from "@cherwell/emdash-testing";
+import { createTestContext } from "@cherwell/emdash-kit/testing";
 import { describe, expect, it } from "vitest";
 
 import { SETTINGS, network, oneLine, originFor, parseSendAt, settings, validTimeZone } from "../../src/model";

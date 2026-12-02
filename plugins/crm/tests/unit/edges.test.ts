@@ -1,4 +1,4 @@
-import { callRoute } from "@cherwell/emdash-testing";
+import { callRoute } from "@cherwell/emdash-kit/testing";
 import { describe, expect, it } from "vitest";
 
 import { enqueue, progress, work } from "../../src/importer";

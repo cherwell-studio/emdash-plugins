@@ -1,6 +1,6 @@
 {
 	"name": "@cherwell/emdash-shortlinks",
-	"version": "1.0.0",
+	"version": "0.1.0",
 	"description": "Short, trackable links and QR codes for EmDash, with campaign reports and no tracking cookies.",
 	"keywords": [
 		"emdash",
@@ -62,7 +62,6 @@
 	},
 	"devDependencies": {
 		"@cherwell/emdash-kit": "workspace:*",
-		"@cherwell/emdash-testing": "workspace:*",
 		"@emdash-cms/blocks": "catalog:",
 		"@emdash-cms/plugin-cli": "catalog:",
 		"@emdash-cms/plugin-test": "catalog:",

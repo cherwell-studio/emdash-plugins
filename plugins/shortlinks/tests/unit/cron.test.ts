@@ -1,4 +1,4 @@
-import { createTestContext, runHook } from "@cherwell/emdash-testing";
+import { createTestContext, runHook } from "@cherwell/emdash-kit/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { endOfDay, localDate, normalise, SETTINGS, zoneOf } from "../../src/links";

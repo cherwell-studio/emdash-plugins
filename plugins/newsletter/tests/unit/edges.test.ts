@@ -1,4 +1,4 @@
-import { callRoute, runHook } from "@cherwell/emdash-testing";
+import { callRoute, runHook } from "@cherwell/emdash-kit/testing";
 import { describe, expect, it } from "vitest";
 
 import { parseSendAt, subscriberId } from "../../src/model";

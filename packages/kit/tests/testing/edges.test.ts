@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createTestContext, matches, parseJsonc } from "../src/index";
+import { createTestContext, matches, parseJsonc } from "../../src/testing";
 
 describe("parseJsonc", () => {
 	it("drops block comments as well as line comments and trailing commas", () => {

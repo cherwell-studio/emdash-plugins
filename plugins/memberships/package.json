@@ -57,7 +57,6 @@
 	},
 	"devDependencies": {
 		"@cherwell/emdash-kit": "workspace:*",
-		"@cherwell/emdash-testing": "workspace:*",
 		"@emdash-cms/blocks": "catalog:",
 		"@emdash-cms/plugin-cli": "catalog:",
 		"@emdash-cms/plugin-test": "catalog:",

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0
+## 0.1.0
 
 First release.
 
@@ -15,3 +15,4 @@ First release.
   - CSV import and export
   - custom fields
   - audit trail
+- **Settings** for code length and alphabet, reserved codes, redirect status, repeat window, what is recorded, time zone and QR style.
