@@ -52,7 +52,7 @@
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
 		"bundle": "emdash-plugin bundle",
-		"publish": "emdash-plugin publish",
+		"registry:publish": "emdash-plugin publish",
 		"test:unit": "vitest run --project unit",
 		"coverage": "vitest run --project unit --coverage"
 	},
