@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0
+## 0.1.0
 
 First release.
 
@@ -23,3 +23,4 @@ First release.
   - CSV import and export
   - custom fields
   - audit trail
+- **Emails** (confirmation and the campaign frame) are templates a site can rewrite on its Emails screen.

@@ -1,6 +1,6 @@
 {
 	"name": "@cherwell/emdash-affiliates",
-	"version": "1.0.0",
+	"version": "0.1.0",
 	"description": "Earn from the links you already write: Awin, CJ, Impact, Partnerize, Booking.com, Viator, GetYourGuide and Tiqets, with sponsored links, click IDs and earnings by page.",
 	"keywords": [
 		"emdash",
@@ -62,7 +62,6 @@
 	},
 	"devDependencies": {
 		"@cherwell/emdash-kit": "workspace:*",
-		"@cherwell/emdash-testing": "workspace:*",
 		"@emdash-cms/blocks": "catalog:",
 		"@emdash-cms/plugin-cli": "catalog:",
 		"@emdash-cms/plugin-test": "catalog:",

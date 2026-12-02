@@ -2,7 +2,7 @@
  * Managed-link tools: per-country destinations, split tests and tags, through the routes, the click, the
  * report and the Managed links screen.
  */
-import { callRoute } from "@cherwell/emdash-testing";
+import { callRoute } from "@cherwell/emdash-kit/testing";
 import { describe, expect, it } from "vitest";
 
 import { EDITOR, KEY, POSTBACK, api, awin, click, clickRef, noOverrun, page, plugin, postback, setup, submit, text } from "./helpers";

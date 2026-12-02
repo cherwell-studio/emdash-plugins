@@ -1,18 +1,19 @@
 # Changelog
 
-## 1.0.0
+## 0.1.0
 
-First public release.
+First release.
 
-- **Organisations and people:** roles, dated links, tags and custom fields.
-- **Memberships:** plans, optional scopes and terms for organisations or individuals. Unpaid renewals sit beside the active term. Reminders go to the billing role first; terms lapse after a grace period.
-- **Claims:** confirmed by a POST from your site, scored, decided by staff (or automatically), with existing owners told.
-- **Members area:** member API, signed member pass and site kit (`@cherwell/emdash-crm/astro`).
+- **Organisations and people:** roles with permissions, dated links, tags and custom fields. An organisation can run content entries.
+- **Service API:** other plugins call the CRM's `service/*` routes with a shared Service key. [Memberships](../memberships) is built this way.
+- **Fake CRM for tests:** `@cherwell/emdash-crm/testing` answers the service routes from memory, and a contract test keeps it in step with the real service.
 - **Work and records:**
-  - tasks
-  - timeline with member-visible entries
+  - tasks with due dates
+  - a timeline of notes, calls and messages
   - CSV import in background steps
   - JSON API and MCP tools
   - signed webhooks
   - audit trail
   - subject-access export and erasure
+- **Administrators only:** data requests, imports and webhooks. Archived organisations are closed to members.
+- **Settings** for time zone, rate limits and retention.

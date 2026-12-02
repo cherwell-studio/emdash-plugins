@@ -373,7 +373,7 @@ describe("scheduling and state", () => {
 
 describe("digests", () => {
 	const publish = async (t: Awaited<ReturnType<typeof setup>>, collection: string, content: Record<string, unknown>) => {
-		const { runHook } = await import("@cherwell/emdash-testing");
+		const { runHook } = await import("@cherwell/emdash-kit/testing");
 		const { plugin } = await import("./helpers");
 		return runHook(t, plugin, "content:afterPublish", { collection, content });
 	};
@@ -388,7 +388,7 @@ describe("digests", () => {
 		await publish(t, "pages", { id: "x", data: { title: "Ignored" } });
 		const queue = await api(t, "campaigns/digest", {}, undefined);
 		expect(queue.ok).toBe(true);
-		const { callRoute } = await import("@cherwell/emdash-testing");
+		const { callRoute } = await import("@cherwell/emdash-kit/testing");
 		const { plugin, ADMIN } = await import("./helpers");
 		const items = await callRoute(t, plugin, "campaigns/digest", {}, { user: ADMIN, method: "GET" });
 		expect(items).toEqual({ ok: true, items: [] });
@@ -405,7 +405,7 @@ describe("digests", () => {
 	it("lists the queue, and takes a subject or the digest subject setting", async () => {
 		const t = await setup({ digestCollections: "posts", digestSubject: "Nouvelles" });
 		await publish(t, "posts", { id: "p1", data: { title: "One" } });
-		const { callRoute } = await import("@cherwell/emdash-testing");
+		const { callRoute } = await import("@cherwell/emdash-kit/testing");
 		const { plugin, ADMIN } = await import("./helpers");
 		const q = await callRoute(t, plugin, "campaigns/digest", {}, { user: ADMIN, method: "GET" });
 		expect(q.items).toEqual([expect.objectContaining({ title: "One", url: null, summary: null })]);

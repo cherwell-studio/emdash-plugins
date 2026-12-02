@@ -1,4 +1,4 @@
-import { createTestContext } from "@cherwell/emdash-testing";
+import { createTestContext } from "@cherwell/emdash-kit/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { budgeted } from "../src/budget";

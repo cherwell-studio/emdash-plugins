@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-First version, split out of the CRM plugin. Organisations and people stay in the CRM; Memberships reaches them through the CRM's service routes.
+First release, split out of the CRM plugin. Organisations and people stay in the CRM; Memberships reaches them through the CRM's service routes.
 
 - **Terms:** plans, optional scopes, amounts and invoice references for organisations or people. Unpaid renewals sit beside the active term until paid.
 - **Renewals:** reminders at the days you choose, to the billing role or primary contacts; lapses after a grace period. Active plans and status changes go back to the CRM, and a missed update is retried.

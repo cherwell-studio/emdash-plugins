@@ -1,4 +1,4 @@
-import { callRoute, readManifest } from "@cherwell/emdash-testing";
+import { callRoute, readManifest } from "@cherwell/emdash-kit/testing";
 import { describe, expect, it } from "vitest";
 
 import { api, at, confirmLink, confirmed, daily, get, mails, minute, plugin, pub, setup } from "./helpers";

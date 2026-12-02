@@ -1,6 +1,6 @@
 {
 	"name": "@cherwell/emdash-crm",
-	"version": "1.0.0",
+	"version": "0.1.0",
 	"description": "Organisations, people and roles for EmDash, with a service API for plugins that build on it.",
 	"keywords": [
 		"emdash",
@@ -61,7 +61,6 @@
 	},
 	"devDependencies": {
 		"@cherwell/emdash-kit": "workspace:*",
-		"@cherwell/emdash-testing": "workspace:*",
 		"@emdash-cms/blocks": "catalog:",
 		"@emdash-cms/plugin-cli": "catalog:",
 		"@emdash-cms/plugin-test": "catalog:",

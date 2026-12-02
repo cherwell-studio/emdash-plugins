@@ -1,4 +1,4 @@
-import { ADMIN, EDITOR, type TestContext, callRoute, createTestContext, runHook } from "@cherwell/emdash-testing";
+import { ADMIN, EDITOR, type TestContext, callRoute, createTestContext, runHook } from "@cherwell/emdash-kit/testing";
 import { expect } from "vitest";
 
 import plugin from "../../src/plugin";

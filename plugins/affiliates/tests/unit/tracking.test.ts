@@ -2,7 +2,7 @@
  * Placement and traffic-source tracking, the daily totals, conversion attribution, reports, comparisons and
  * CSV exports.
  */
-import { callRoute } from "@cherwell/emdash-testing";
+import { callRoute } from "@cherwell/emdash-kit/testing";
 import { validateBlockResponse } from "@cherwell/emdash-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

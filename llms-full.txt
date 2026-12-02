@@ -294,7 +294,7 @@ MIT © Cherwell Studio
 
 # Affiliate Links: reference
 
-Exact facts about `@cherwell/emdash-affiliates` 1.0.0 (registry slug `affiliates`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/affiliates/README.md).
+Exact facts about `@cherwell/emdash-affiliates` 0.1.0 (registry slug `affiliates`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/affiliates/README.md).
 
 ## Package
 
@@ -936,7 +936,7 @@ MIT © Cherwell Studio
 
 # CRM: reference
 
-Exact facts about `@cherwell/emdash-crm` 1.0.0 (registry slug `crm`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/README.md).
+Exact facts about `@cherwell/emdash-crm` 0.1.0 (registry slug `crm`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/crm/README.md).
 
 ## Package
 
@@ -1719,7 +1719,7 @@ MIT © Cherwell Studio
 
 # Newsletter: reference
 
-Exact facts about `@cherwell/emdash-newsletter` 1.0.0 (registry slug `newsletter`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/newsletter/README.md).
+Exact facts about `@cherwell/emdash-newsletter` 0.1.0 (registry slug `newsletter`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/newsletter/README.md).
 
 ## Package
 
@@ -2603,7 +2603,7 @@ MIT © Cherwell Studio
 
 # Short Links: reference
 
-Exact facts about `@cherwell/emdash-shortlinks` 1.0.0 (registry slug `shortlinks`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/shortlinks/README.md).
+Exact facts about `@cherwell/emdash-shortlinks` 0.1.0 (registry slug `shortlinks`), generated from its manifest and build. For what it does and how to set it up, read [the README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/shortlinks/README.md).
 
 ## Package
 
