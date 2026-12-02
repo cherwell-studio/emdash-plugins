@@ -1,6 +1,6 @@
 {
 	"name": "@cherwell/emdash-newsletter",
-	"version": "1.0.0",
+	"version": "0.1.0",
 	"description": "A consent-first newsletter for EmDash: double opt-in, topics, a preference centre, scheduled batched campaigns, digests, bounces, suppression and erasure.",
 	"keywords": [
 		"emdash",
@@ -62,7 +62,6 @@
 	},
 	"devDependencies": {
 		"@cherwell/emdash-kit": "workspace:*",
-		"@cherwell/emdash-testing": "workspace:*",
 		"@emdash-cms/blocks": "catalog:",
 		"@emdash-cms/plugin-cli": "catalog:",
 		"@emdash-cms/plugin-test": "catalog:",

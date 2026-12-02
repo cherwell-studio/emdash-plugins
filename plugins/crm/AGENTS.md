@@ -15,7 +15,7 @@ This is `@cherwell/emdash-crm` (registry slug `crm`) in the `cherwell-studio/emd
 - `src/records.ts`, `privacy.ts`, `importer.ts`: organisations, people, links, timeline and tasks; data requests; CSV import.
 - `src/model.ts`: record types, settings, roles and permissions.
 - `src/admin.ts` and `src/strings.ts`: the Block Kit admin pages and their text.
-- `tests/plugin.test.ts`: tests through EmDash's real sandbox (`@emdash-cms/plugin-test`). `tests/unit/`: the source against `@cherwell/emdash-testing`, which coverage measures.
+- `tests/plugin.test.ts`: tests through EmDash's real sandbox (`@emdash-cms/plugin-test`). `tests/unit/`: the source against `@cherwell/emdash-kit/testing`, which coverage measures.
 
 There are no site helpers: the package exports only the plugin.
 

@@ -1,4 +1,4 @@
-import { callRoute, routeHandler } from "@cherwell/emdash-testing";
+import { callRoute, routeHandler } from "@cherwell/emdash-kit/testing";
 import { signLink } from "@cherwell/emdash-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

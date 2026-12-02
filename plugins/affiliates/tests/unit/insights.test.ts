@@ -2,7 +2,7 @@
  * Opportunities, the content scan, the editor panel, the weekly summary and alerts, and the reporting
  * currency.
  */
-import { callRoute, runHook } from "@cherwell/emdash-testing";
+import { callRoute, runHook } from "@cherwell/emdash-kit/testing";
 import { validateBlockResponse } from "@cherwell/emdash-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

@@ -18,7 +18,7 @@ This is `@cherwell/emdash-memberships` (registry slug `memberships`) in the `che
 - `src/model.ts`: the term record, settings and date helpers.
 - `src/admin.ts` and `src/strings.ts`: the Block Kit admin pages and their text.
 - `tests/plugin.test.ts`: runtime tests through `@emdash-cms/plugin-test`, with the CRM's answers queued on `host.http`.
-- `tests/unit/`: source tests against `@cherwell/emdash-testing`; `helpers.ts` has `fakeCrm`, an in-memory CRM service.
+- `tests/unit/`: source tests against `@cherwell/emdash-kit/testing`; `helpers.ts` has `fakeCrm`, an in-memory CRM service.
 
 ## Rules
 

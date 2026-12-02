@@ -4,7 +4,7 @@ import { type Block, validateBlockResponse } from "../src/blocks";
 import { DEFAULT_LAYOUT, type EmailCatalogue, loadLayout, loadOverride, saveOverride } from "../src/email";
 import { emailEditScreen, emailInteraction, emailLayoutScreen, emailStrings, emailsScreen } from "../src/email-screens";
 import { translator } from "../src/i18n";
-import { ADMIN, EDITOR } from "@cherwell/emdash-testing";
+import { ADMIN, EDITOR } from "@cherwell/emdash-kit/testing";
 
 import { kitContext } from "./helpers";
 

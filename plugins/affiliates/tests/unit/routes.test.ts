@@ -1,4 +1,4 @@
-import { callRoute, runHook } from "@cherwell/emdash-testing";
+import { callRoute, runHook } from "@cherwell/emdash-kit/testing";
 import { describe, expect, it } from "vitest";
 
 import { EDITOR, KEY, POSTBACK, api, awin, click, clickRef, cron, noOverrun, plugin, postback, setup, submit } from "./helpers";

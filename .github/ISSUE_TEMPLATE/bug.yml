@@ -14,7 +14,7 @@ body:
     attributes:
       label: Versions
       description: The plugin's version and EmDash's (from package.json or Admin ▸ Plugins).
-      placeholder: "@cherwell/emdash-shortlinks 1.0.0, emdash 1.6.0"
+      placeholder: "@cherwell/emdash-shortlinks 0.1.0, emdash 1.6.0"
     validations:
       required: true
   - type: dropdown

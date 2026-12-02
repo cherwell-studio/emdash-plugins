@@ -1,4 +1,4 @@
-import { createTestContext, type StorageDecl, type TestContext, type TestContextOptions } from "@cherwell/emdash-testing";
+import { createTestContext, type StorageDecl, type TestContext, type TestContextOptions } from "@cherwell/emdash-kit/testing";
 import { expect } from "vitest";
 
 /** Storage as the plugins declare it for the kit's collections. */

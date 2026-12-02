@@ -1,4 +1,4 @@
-import { EDITOR, callRoute } from "@cherwell/emdash-testing";
+import { EDITOR, callRoute } from "@cherwell/emdash-kit/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { act, admin, api, blocksOf, load, overruns, plugin, setup, submit, text, visit } from "./helpers";

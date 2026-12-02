@@ -74,7 +74,6 @@ plugins/<slug>/        one package per plugin
   docs/                install, FAQ, overview, generated reference
   assets/              icon and banner for the registry
 packages/kit/          the shared library every plugin bundles at build time (docs/kit.md)
-packages/testing/      the in-memory plugin context and fake CRM for unit tests (docs/testing.md)
 skills/                the EmDash plugin-authoring skill, for AI agents
 scripts/               docs and asset generators
 ```
