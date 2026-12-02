@@ -118,6 +118,7 @@ export type Settings = typeof SETTINGS;
 /** loadSettings keeps the default for anything that isn't a finite number, so only the range needs checking. */
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.floor(n)));
 /** One line, no control characters: safe in an email subject or header. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point: they are removed.
 export const oneLine = (v: string) => v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s{2,}/g, " ").trim();
 const sitePath = (v: string, fallback: string) => {
 	const p = oneLine(v);

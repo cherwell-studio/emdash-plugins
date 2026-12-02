@@ -9,21 +9,24 @@
 		"node": ">=22"
 	},
 	"scripts": {
-		"build": "pnpm -r --filter './plugins/*' build",
+		"build": "pnpm -r --filter './packages/*' --filter './plugins/*' build",
 		"test": "pnpm -r test",
 		"typecheck": "pnpm -r typecheck",
 		"validate": "pnpm -r --filter './plugins/*' validate",
 		"docs": "node scripts/docs.mjs",
 		"docs:check": "node scripts/docs.mjs --check",
 		"assets": "node scripts/assets.mjs",
-		"check": "pnpm validate && pnpm typecheck && pnpm build && pnpm test && pnpm docs:check && pnpm pack:check",
+		"check": "pnpm lint && pnpm validate && pnpm typecheck && pnpm build && pnpm test && pnpm docs:check && pnpm pack:check",
 		"changeset": "changeset",
 		"version": "changeset version && pnpm install --lockfile-only",
-		"release": "pnpm build && changeset publish",
+		"release": "pnpm build && pnpm pack:check && changeset publish",
 		"pack:check": "node scripts/pack-check.mjs",
-		"coverage": "pnpm -r --filter './plugins/*' --filter './packages/*' coverage"
+		"coverage": "pnpm -r --filter './plugins/*' --filter './packages/*' coverage",
+		"lint": "biome lint .",
+		"lint:fix": "biome lint --write ."
 	},
 	"devDependencies": {
+		"@biomejs/biome": "^2.6.9",
 		"@changesets/cli": "^2.29.0",
 		"sharp": "^0.34.0"
 	}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CRM_KEY, fakeCrm } from "../src/crm";
+import { CRM_KEY, fakeCrm } from "../../src/testing";
 
 const URL_ = "https://example.com/_emdash/api/plugins/crm/service/";
 const post = async (crm: ReturnType<typeof fakeCrm>, route: string, body?: unknown, key: string | null = CRM_KEY) => {

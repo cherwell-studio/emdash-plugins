@@ -162,7 +162,7 @@ export async function rollupConversions(ctx: PluginContext): Promise<boolean> {
 	const { conversions } = stores(ctx);
 	const cursor = (await ctx.kv.get<string>("rollup:cursor")) ?? undefined;
 	const limit = Math.max(1, Math.min(50, Math.floor((budget.remaining() - 8) / 3)));
-	let page;
+	let page: Awaited<ReturnType<typeof conversions.query>>;
 	try {
 		page = await conversions.query({ orderBy: { occurredAt: "asc" }, limit, cursor });
 	} catch {

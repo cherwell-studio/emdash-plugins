@@ -33,7 +33,8 @@ pnpm check
 
 Maintainers only.
 
-- **npm:** merging the "Version packages" pull request that Changesets opens publishes the changed packages to npm with provenance (`.github/workflows/release.yml`). The workflow is off until the repository variable `RELEASES` is `on`; set it once the `@cherwell` npm scope has an `NPM_TOKEN` secret here, or npm trusted publishing is configured for each package.
+- **npm:** every push to `main` runs `.github/workflows/release.yml`. While there are unreleased changesets it opens (and keeps up to date) a "Version packages" pull request. Merging that pull request publishes each package whose new version isn't on npm yet, with provenance, tags it (`@cherwell/emdash-crm@1.1.0`) and makes a GitHub release from its changelog entry. The workflow needs the `NPM_TOKEN` Actions secret: an npm granular access token with read and write access to the `@cherwell` organisation's packages. Once every package is on npm you can switch to npm trusted publishing (point each package at this repository and `release.yml`) and remove the token.
+- **Checks:** pull requests run `.github/workflows/ci.yml`: Biome lint (`pnpm lint`; warnings are reported, errors fail), a changeset check (add one with `pnpm changeset`, or `pnpm changeset --empty` for a change nobody using the packages will notice), and validate, typecheck, build, test and pack on Node 22 and 24, with coverage and the generated docs on Node 22. `pnpm check` runs the same locally.
 - **EmDash registry:** each plugin's `emdash-plugin.jsonc` names the publisher's DID. Run `pnpm --filter @cherwell/emdash-<slug> exec emdash-plugin release setup` once to create the registry release workflow; after that, registry releases follow the same Changesets release. The registry limits each file in a bundle to 128 KB, so run `pnpm --filter @cherwell/emdash-<slug> bundle` before a release to check.
 
 ## Code of conduct

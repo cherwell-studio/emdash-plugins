@@ -13,10 +13,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Validate, typecheck, build, test, docs, pack
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -25,13 +25,53 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Biome (errors fail the build; warnings are reported)
+        run: pnpm exec biome ci --reporter=github .
+
+  changeset:
+    name: Changeset
+    # A pull request that changes a package says how in a changeset (`pnpm changeset`, or `pnpm changeset --empty`
+    # for a change no user will notice), so the release notes and versions are never forgotten.
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm changeset status --since=origin/${{ github.base_ref }}
+
+  check:
+    name: Check (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: pnpm validate
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
-      - name: Coverage (95% lines, statements and functions; 90% branches)
+      - name: Coverage (100% of lines, statements, functions and branches)
+        if: matrix.node == 22
         run: pnpm coverage
       - name: Generated docs are up to date
+        if: matrix.node == 22
         run: pnpm docs:check
-      - name: Packages pack and their helpers load
+      - name: Packages pack, and their helpers load in Node
         run: pnpm pack:check

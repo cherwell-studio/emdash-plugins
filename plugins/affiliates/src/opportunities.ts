@@ -152,7 +152,7 @@ export async function workScan(ctx: PluginContext, s: Settings) {
 	while (state.index < state.collections.length && budget.fits(6)) {
 		const collection = state.collections[state.index]!;
 		const limit = Math.max(1, Math.min(50, Math.floor((budget.remaining() - 4) / 2)));
-		let page;
+		let page: Awaited<ReturnType<typeof content.list>>;
 		try {
 			page = await content.list(collection, { where: { status: "published" }, limit, ...(state.cursor ? { cursor: state.cursor } : {}) });
 		} catch {

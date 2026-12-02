@@ -24,7 +24,7 @@ describe("the report route", () => {
 		expect(t.requests).toHaveLength(4);
 		const first = t.requests[0]!;
 		expect(first.url).toBe("https://plausible.io/api/v2/query");
-		expect((first.init?.headers as Record<string, string>).authorization).toBe("Bearer plausible-key");
+		expect((first.init!.headers as Record<string, string>).authorization).toBe("Bearer plausible-key");
 		expect(JSON.parse(String(first.init?.body))).toMatchObject({ site_id: "example.com", date_range: "7d" });
 		expect(await overruns(t)).toEqual([]);
 	});

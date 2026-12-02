@@ -4,7 +4,7 @@
 
 `@cherwell/emdash-crm` is a sandboxed plugin for EmDash CMS (Astro, Cloudflare Workers). Registry slug: `crm`. MIT licence. Requires EmDash >=1.0.0.
 
-Install: Admin ▸ Plugins ▸ Browse in EmDash, or `npm install @cherwell/emdash-crm` and add it to `emdash()` in astro.config. It has no site helpers.
+Install: Admin ▸ Plugins ▸ Browse in EmDash, or `npm install @cherwell/emdash-crm` and add it to `emdash()` in astro.config. The site helpers are imported from `@cherwell/emdash-crm/testing`.
 
 ## Docs
 

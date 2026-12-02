@@ -9,6 +9,7 @@ Exact facts about `@cherwell/emdash-crm` 1.0.0 (registry slug `crm`), generated 
 | --- | --- |
 | `@cherwell/emdash-crm` | The plugin descriptor: pass it to `sandboxed` (or `plugins`) in `emdash()` in astro.config. |
 | `@cherwell/emdash-crm/sandbox` | The plugin's runtime bundle (what the sandbox loads). |
+| `@cherwell/emdash-crm/testing` | Site helpers for your Astro pages and middleware (see [Site helpers](#site-helpers)). |
 
 Requires EmDash `>=1.0.0`. Licence: MIT.
 
@@ -228,4 +229,104 @@ Route `tasks/create`; needs `content:edit_any`.
 
 ## Site helpers
 
-_None._
+Type declarations of the site helpers, as published. Import them from the paths shown.
+
+### `@cherwell/emdash-crm/testing`
+
+```ts
+//#region src/testing.d.ts
+/**
+ * A fake CRM service API (emdash-plugins/docs/crm-service.md), answering
+ * `POST {site}/_emdash/api/plugins/crm/service/<route>` from memory. Give
+ * `crm.fetch` to `createTestContext({ fetch })` and a plugin built on the
+ * CRM (claims, members) talks to it as it would to the real one: the same
+ * key header, the same `{ data: { ok, ... } }` answers and the same refusals
+ * (SERVICE_KEY, NOT_FOUND, ENTRY_TAKEN, LAST_OWNER, ROLE_UNKNOWN, ALREADY_MEMBER).
+ *
+ *   import { fakeCrm } from "@cherwell/emdash-crm/testing";
+ */
+declare const CRM_KEY = "crm-service-key-0123456789";
+type OrgStatus = "prospect" | "active" | "lapsed" | "archived";
+interface FakeOrg {
+  id: string;
+  name: string;
+  status: OrgStatus;
+  email: string | null;
+  phone: string | null;
+  website: string | null;
+  address: Record<string, string> | null;
+  entries: string[];
+  notifyEmails: string[];
+  plans: Record<string, string>;
+  renewals: Record<string, string>;
+}
+interface FakePerson {
+  id: string;
+  name: string;
+  email: string;
+}
+interface FakeLink {
+  orgId: string;
+  personId: string;
+  role: string;
+  jobTitle: string | null;
+  primary: boolean;
+  /** Set when the place ended. */
+  ended: boolean;
+}
+interface FakeActivity {
+  orgId: string;
+  kind: string;
+  text: string;
+  by: string | null;
+  byName: string | null;
+  visibleToMember: boolean;
+  at: string;
+}
+interface FakeRecord {
+  actor: string;
+  action: string;
+  target: string;
+  before?: unknown;
+  after?: unknown;
+  event?: string;
+  data?: Record<string, unknown>;
+}
+declare const DEFAULT_ROLES: Record<string, string[]>;
+interface FakeCrmOptions {
+  key?: string;
+  site?: string;
+  roles?: Record<string, string[]>;
+  ownerRole?: string;
+  billingRole?: string;
+  notifyPermission?: string;
+  contactRole?: string;
+}
+declare function fakeCrm(opts?: FakeCrmOptions): {
+  orgs: Map<string, FakeOrg>;
+  people: Map<string, FakePerson>;
+  links: FakeLink[];
+  activities: FakeActivity[];
+  records: FakeRecord[];
+  calls: {
+    route: string;
+    body: any;
+  }[];
+  key: string; /** Answers every call with UNAVAILABLE-making junk while true. */
+  down: boolean;
+  addOrg(o: Partial<FakeOrg> & {
+    name: string;
+  }): string;
+  addPerson(email: string, name?: string): string;
+  link(orgId: string, personId: string, role: string, extra?: Partial<FakeLink>): void; /** An organisation with one primary owner. */
+  orgWithOwner(name: string, ownerEmail: string, extra?: Partial<FakeOrg>, ownerName?: string): string;
+  roleOf(orgId: string, email: string): string | null;
+  routes: () => string[]; /** Refuse the next call to `route` with `code`. */
+  refuseNext(route: string, code: string): void;
+  answer(route: string, b: any): object; /** For `createTestContext({ fetch })`. */
+  fetch(url: string, init?: RequestInit): Promise<Response>;
+};
+type FakeCrm = ReturnType<typeof fakeCrm>;
+//#endregion
+export { CRM_KEY, DEFAULT_ROLES, FakeActivity, FakeCrm, FakeCrmOptions, FakeLink, FakeOrg, FakePerson, FakeRecord, OrgStatus, fakeCrm };
+```

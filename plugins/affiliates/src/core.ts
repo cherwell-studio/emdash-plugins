@@ -676,7 +676,7 @@ export async function checkHealth(ctx: PluginContext, s: Pick<Settings, "healthD
 	const budget = budgetOf(ctx);
 	if (!budget.fits(4)) return 0;
 	const cursor = (await ctx.kv.get<string>("health:cursor")) ?? undefined;
-	let page;
+	let page: Awaited<ReturnType<ReturnType<typeof stores>["links"]["query"]>>;
 	try {
 		page = await stores(ctx).links.query({ where: { retiredAt: null }, orderBy: { createdAt: "asc" }, limit: 50, cursor });
 	} catch {
