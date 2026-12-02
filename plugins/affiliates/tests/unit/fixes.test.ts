@@ -143,7 +143,8 @@ describe("fixes", () => {
 		const run = t.storage.imports!.all()[0]!.data as { problems: string[]; added: number };
 		expect(run.added).toBe(5000);
 		expect(run.problems.join(" ")).toContain("5000");
-	});
+		// Five thousand rows under coverage, beside every other package's tests, can outlast the 5-second default on CI.
+	}, 20_000);
 
 	it("reads uppercase click ids", async () => {
 		const t = await setup();
