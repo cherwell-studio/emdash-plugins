@@ -1,6 +1,6 @@
 {
 	"name": "@cherwell/emdash-newsletter",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "A consent-first newsletter for EmDash: double opt-in, topics, a preference centre, scheduled batched campaigns, digests, bounces, suppression and erasure.",
 	"keywords": [
 		"emdash",

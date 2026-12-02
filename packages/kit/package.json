@@ -1,6 +1,6 @@
 {
 	"name": "@cherwell/emdash-kit",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"type": "module",
 	"description": "Shared, sandbox-safe building blocks for Cherwell Studio's EmDash plugins: results, call budget, audit trail, webhooks, guards, Block Kit screens, settings, CSV, i18n and plugin-to-plugin calls, and an in-memory PluginContext for unit tests (`@cherwell/emdash-kit/testing`). A library, not a plugin: plugins bundle it at build time.",
 	"license": "MIT",
