@@ -26,12 +26,12 @@ async function setup(settings: Record<string, unknown> = { domain: "example.com"
 
 const answer = (results: unknown[]) => new Response(JSON.stringify({ results }), { headers: { "content-type": "application/json" } });
 
-/** The four queries a report makes, in the order it makes them. */
+/**
+ * The four queries a report makes. They go out together, so they can reach the host in any order: each gets the same
+ * row, which reads as totals, a page and a source alike. The unit tests check each query's own answer.
+ */
 async function respondReport(h: PluginRuntimeTestHost) {
-	await h.http.respond(QUERY, answer([{ metrics: [1200, 1500, 4100, 52.4, 95], dimensions: [] }]));
-	await h.http.respond(QUERY, answer([{ metrics: [40], dimensions: ["2026-11-29"] }]));
-	await h.http.respond(QUERY, answer([{ metrics: [500, 900], dimensions: ["/walks/"] }]));
-	await h.http.respond(QUERY, answer([{ metrics: [300], dimensions: ["Google"] }]));
+	for (let i = 0; i < 4; i++) await h.http.respond(QUERY, answer([{ metrics: [1200, 1500, 4100, 52.4, 95], dimensions: ["/walks/"] }]));
 }
 
 describe("reports through the sandbox", () => {
@@ -41,7 +41,7 @@ describe("reports through the sandbox", () => {
 		const res = (await h.transport.invokeRoute("report", { range: "7d" }, { method: "POST", user: ADMIN })) as Record<string, any>;
 		expect(res.ok).toBe(true);
 		expect(res.report.totals.visitors).toBe(1200);
-		expect(res.report.pages).toEqual([{ page: "/walks/", visitors: 500, pageviews: 900 }]);
+		expect(res.report.pages).toEqual([{ page: "/walks/", visitors: 1200, pageviews: 1500 }]);
 		const sent = await h.http.requests();
 		expect(sent).toHaveLength(4);
 		expect(sent[0]!.headers.authorization).toBe("Bearer plausible-key");
