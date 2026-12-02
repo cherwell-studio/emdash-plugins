@@ -5,8 +5,10 @@ name: Release
 # whose new version isn't on npm yet, with provenance, then tags each one (`@cherwell/emdash-crm@1.1.0`) and makes a
 # GitHub release from its changelog entry.
 #
-# Needs the NPM_TOKEN secret: an npm granular access token with read and write access to the @cherwell
-# organisation's packages (Settings ▸ Secrets and variables ▸ Actions). See CONTRIBUTING.md, "Releases".
+# npm trusted publishing: no stored token. Each package on npmjs.com trusts this repository and this workflow file
+# (Settings ▸ Trusted publishing ▸ GitHub Actions, workflow `release.yml`), and npm swaps the job's OIDC token for a
+# short-lived publish token. A new package must be published once by hand before it can trust this workflow.
+# See CONTRIBUTING.md, "Releasing".
 
 on:
   push:
@@ -16,7 +18,7 @@ on:
 permissions:
   contents: write # push tags and create releases
   pull-requests: write # open the "Version packages" pull request
-  id-token: write # npm provenance
+  id-token: write # npm trusted publishing and provenance
 
 concurrency: release-${{ github.ref }}
 
@@ -35,6 +37,8 @@ jobs:
           node-version: 22
           cache: pnpm
           registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later; Node 22 ships npm 10. pnpm 10 hands the upload to this npm.
+      - run: npm install -g npm@11
       - run: pnpm install --frozen-lockfile
       - name: Open the "Version packages" pull request, or publish, tag and release
         id: changesets
@@ -47,8 +51,6 @@ jobs:
           createGithubReleases: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
       - name: What was published
         if: steps.changesets.outputs.published == 'true'
