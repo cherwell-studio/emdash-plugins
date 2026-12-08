@@ -26,8 +26,8 @@
 		"lint:fix": "biome lint --write ."
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.9",
+		"@biomejs/biome": "^2.6.10",
 		"@changesets/cli": "^2.29.0",
-		"sharp": "^0.34.0"
+		"sharp": "^0.35.6"
 	}
 }
