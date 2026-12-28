@@ -58,10 +58,16 @@ const PLUGINS = {
 		deep: "#3730A3",
 		glyph: `<path d="M7 21V3h6a5 5 0 0 1 0 10H7"/><path d="M10 10l2.5-2.5 2 2 3-3"/>`,
 	},
+	wealth: {
+		// Ink-slate, and a rising projection line: calm, financial planning.
+		colour: "#334155",
+		deep: "#0F172A",
+		glyph: `<path d="M3 20V4"/><path d="M3 20h18"/><path d="M7 15l4-5 3 3 5-7"/><path d="M15 6h4v4"/>`,
+	},
 };
 
 /** Labels under the social preview tiles, where the full names would collide. */
-const SHORT = { affiliates: "Affiliates", crm: "CRM", memberships: "Memberships", newsletter: "Newsletter", shortlinks: "Short Links", plausible: "Plausible" };
+const SHORT = { affiliates: "Affiliates", crm: "CRM", memberships: "Memberships", newsletter: "Newsletter", shortlinks: "Short Links", plausible: "Plausible", wealth: "Wealth" };
 
 const FONT = "'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif";
 const escXml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

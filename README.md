@@ -2,7 +2,7 @@
 
 # EmDash plugins by Cherwell Studio
 
-Open-source plugins for [EmDash CMS](https://emdashcms.com), built for running real visitor-facing websites: earn from affiliate links, keep a CRM of the businesses you work with, run memberships, send a consent-first newsletter, make short links and QR codes, and see your Plausible analytics.
+Open-source plugins for [EmDash CMS](https://emdashcms.com), built for running real visitor-facing websites: earn from affiliate links, keep a CRM of the businesses you work with, give CRM clients financial plans and a planning dashboard, run memberships, send a consent-first newsletter, make short links and QR codes, and see your Plausible analytics.
 
 Every plugin runs in EmDash's sandbox with only the capabilities it declares, keeps its data in EmDash plugin storage, and comes with an admin UI, a JSON API, MCP tools for AI agents and small helpers for your Astro site. MIT licence.
 
@@ -15,6 +15,7 @@ Every plugin runs in EmDash's sandbox with only the capabilities it declares, ke
 | <img src="plugins/newsletter/assets/icon.png" alt="" width="40"> | **[Newsletter](plugins/newsletter)** | Consent-first newsletter: double opt-in, topics, a preference centre, scheduled batched campaigns, digests, bounces and erasure. | [`@cherwell/emdash-newsletter`](https://www.npmjs.com/package/@cherwell/emdash-newsletter) |
 | <img src="plugins/plausible/assets/icon.png" alt="" width="40"> | **[Plausible Analytics](plugins/plausible)** | Plausible Analytics for EmDash: the tracking script served from your own domain, and visitor reports in the admin. | [`@cherwell/emdash-plausible`](https://www.npmjs.com/package/@cherwell/emdash-plausible) |
 | <img src="plugins/shortlinks/assets/icon.png" alt="" width="40"> | **[Short Links](plugins/shortlinks)** | Short, trackable links and QR codes for print, social and email, with campaign reports and no tracking cookies. | [`@cherwell/emdash-shortlinks`](https://www.npmjs.com/package/@cherwell/emdash-shortlinks) |
+| <img src="plugins/wealth/assets/icon.png" alt="" width="40"> | **[Wealth](plugins/wealth)** | Financial plans for CRM clients: net worth, cash flow, goals, projections, rule-based plan checks, reviews and a client dashboard. | [`@cherwell/emdash-wealth`](https://www.npmjs.com/package/@cherwell/emdash-wealth) |
 <!-- plugins:end -->
 
 ## Install a plugin

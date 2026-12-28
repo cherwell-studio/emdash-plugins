@@ -1,0 +1,20 @@
+# Wealth (EmDash plugin)
+
+> Financial plans for CRM clients: net worth, cash flow, goals, projections, rule-based plan checks, reviews and a client dashboard.
+
+`@cherwell/emdash-wealth` is a sandboxed plugin for EmDash CMS (Astro, Cloudflare Workers). Registry slug: `wealth`. MIT licence. Requires EmDash >=1.0.0.
+
+Install: Admin ▸ Plugins ▸ Browse in EmDash, or `npm install @cherwell/emdash-wealth` and add it to `emdash()` in astro.config. It has no site helpers.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/wealth/README.md): what it does, setup, site wiring, limits
+- [Reference](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/wealth/docs/reference.md): every setting, capability, storage collection, route, MCP tool and site helper signature, generated from the code
+- [Installation](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/wealth/docs/install.md): the shortest path to a working install
+- [FAQ](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/wealth/docs/faq.md): common questions and troubleshooting
+
+## Optional
+
+- [Changelog](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/wealth/CHANGELOG.md)
+- [Manifest](https://raw.githubusercontent.com/cherwell-studio/emdash-plugins/main/plugins/wealth/emdash-plugin.jsonc): the plugin's declared capabilities, storage and settings
+- [Source](https://github.com/cherwell-studio/emdash-plugins/blob/main/plugins/wealth/src)
