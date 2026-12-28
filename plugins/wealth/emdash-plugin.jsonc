@@ -1,0 +1,58 @@
+{
+	"$schema": "./node_modules/@emdash-cms/plugin-cli/schemas/emdash-plugin.schema.json",
+
+	"slug": "wealth",
+	"publisher": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+	"name": "Wealth",
+	"license": "MIT",
+	"author": { "name": "Cherwell Studio", "url": "https://cherwell.studio" },
+	"security": { "url": "https://github.com/cherwell-studio/emdash-plugins/security/advisories/new" },
+	"description": "Financial plans for CRM clients: net worth, cash flow, goals, projections, rule-based plan checks, reviews and a client dashboard.",
+	"keywords": ["wealth", "financial planning", "crm", "clients", "retirement"],
+	"repo": "https://github.com/cherwell-studio/emdash-plugins",
+
+	// The registry listing: long-form pages (each at most 2,000 characters) and images.
+	"sections": {
+		"description": { "file": "docs/overview.md" },
+		"installation": { "file": "docs/install.md" },
+		"faq": { "file": "docs/faq.md" },
+		"changelog": { "file": "CHANGELOG.md" },
+		"security": { "file": "docs/security.md" }
+	},
+	"release": {
+		"requires": { "env:emdash": ">=1.0.0" },
+		"artifacts": {
+			"icon": { "file": "assets/icon.png" },
+			"banner": { "file": "assets/banner.png" }
+		}
+	},
+
+	// Why each capability:
+	// - network:request:unrestricted calls the CRM's service routes on the site's own address (not known when the plugin is built).
+	"capabilities": ["network:request:unrestricted"],
+	"allowedHosts": [],
+
+	"storage": {
+		"plans": { "indexes": ["status", "clientNameKey", "nextReviewOn"], "uniqueIndexes": ["orgId"] }
+	},
+
+	"admin": {
+		"pages": [
+			{ "path": "/dashboard", "label": "Wealth dashboard", "icon": "chart-line-up", "group": "CRM" },
+			{ "path": "/plans", "label": "Financial plans", "icon": "calculator", "group": "CRM" }
+		],
+		"widgets": [{ "id": "overview", "title": "Wealth", "size": "half" }],
+		"settingsSchema": {
+			"crmKey": { "type": "secret", "label": "CRM service key: the same value as the CRM's Service key" },
+			"currency": { "type": "string", "label": "Currency (ISO code)", "default": "GBP" },
+			"returnRate": { "type": "number", "label": "Expected annual return before inflation (%, for projections)", "default": 5.5, "min": 0, "max": 20 },
+			"inflationRate": { "type": "number", "label": "Expected annual inflation (%, for projections and retirement spending)", "default": 2.5, "min": 0, "max": 20 },
+			"withdrawalRate": { "type": "number", "label": "Sustainable withdrawal rate at retirement (%)", "default": 4, "min": 1, "max": 20 },
+			"emergencyMonths": { "type": "number", "label": "Emergency reserve rule: months of spending to hold in cash", "default": 6, "min": 1, "max": 24 },
+			"targetSavingsRate": { "type": "number", "label": "Savings rule: share of income to save each year (%)", "default": 15, "min": 0, "max": 100 },
+			"highDebtRate": { "type": "number", "label": "Debt rule: interest rate above which debt counts as costly (%)", "default": 8, "min": 0, "max": 100 },
+			"reviewMonths": { "type": "number", "label": "Months from a review to the next one", "default": 12, "min": 1, "max": 60 },
+			"timeZone": { "type": "string", "label": "Time zone for review dates (IANA name, e.g. Europe/London)", "default": "UTC" }
+		}
+	}
+}

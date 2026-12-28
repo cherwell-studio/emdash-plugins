@@ -1,0 +1,77 @@
+{
+	"name": "@cherwell/emdash-wealth",
+	"version": "0.1.0",
+	"description": "Financial plans for CRM clients: net worth, cash flow, goals, projections, rule-based plan checks, reviews and a client dashboard.",
+	"keywords": [
+		"emdash",
+		"emdash-plugin",
+		"wealth",
+		"financial planning",
+		"crm",
+		"clients"
+	],
+	"homepage": "https://github.com/cherwell-studio/emdash-plugins/tree/main/plugins/wealth#readme",
+	"bugs": {
+		"url": "https://github.com/cherwell-studio/emdash-plugins/issues"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/cherwell-studio/emdash-plugins.git",
+		"directory": "plugins/wealth"
+	},
+	"license": "MIT",
+	"author": "Cherwell Studio (https://cherwell.studio)",
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.mjs",
+	"types": "./dist/index.d.mts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.mts",
+			"import": "./dist/index.mjs"
+		},
+		"./sandbox": "./dist/plugin.mjs"
+	},
+	"files": [
+		"dist",
+		"emdash-plugin.jsonc",
+		"assets",
+		"docs",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE",
+		"llms.txt"
+	],
+	"scripts": {
+		"build": "emdash-plugin build",
+		"dev": "emdash-plugin dev",
+		"validate": "emdash-plugin validate",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run",
+		"bundle": "emdash-plugin bundle",
+		"registry:publish": "emdash-plugin publish",
+		"test:unit": "vitest run --project unit",
+		"coverage": "vitest run --project unit --coverage"
+	},
+	"peerDependencies": {
+		"emdash": ">=1.0.0"
+	},
+	"devDependencies": {
+		"@cherwell/emdash-kit": "workspace:*",
+		"@emdash-cms/blocks": "catalog:",
+		"@emdash-cms/plugin-cli": "catalog:",
+		"@emdash-cms/plugin-test": "catalog:",
+		"@types/node": "catalog:",
+		"@vitest/coverage-v8": "catalog:",
+		"emdash": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:",
+		"zod": "catalog:"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"engines": {
+		"node": ">=22"
+	}
+}

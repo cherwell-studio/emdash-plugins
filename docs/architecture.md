@@ -45,7 +45,7 @@ Some things only the site can do: answer on its own paths (`/s/<code>`, `/go/<sl
 
 ## Plugins that build on others
 
-EmDash gives each plugin its own storage and no way to call another plugin. So a plugin that builds on another reaches it over HTTP: it posts to the other plugin's `service/*` routes on the site's own address, with a key both plugins hold in their settings. The kit's `pluginService` is the client. The CRM is the one such base today: Memberships and private plugins (listing claims, a members area) keep their own records and use the CRM for organisations, people and roles. [The CRM service API](crm-service.md) is the contract.
+EmDash gives each plugin its own storage and no way to call another plugin. So a plugin that builds on another reaches it over HTTP: it posts to the other plugin's `service/*` routes on the site's own address, with a key both plugins hold in their settings. The kit's `pluginService` is the client. The CRM is the one such base today: Memberships, Wealth and private plugins (listing claims, a members area) keep their own records and use the CRM for organisations, people and roles. [The CRM service API](crm-service.md) is the contract.
 
 ## Tests
 
